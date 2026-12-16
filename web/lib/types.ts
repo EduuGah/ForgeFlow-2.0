@@ -26,6 +26,11 @@ export interface ActiveExerciseSession {
   targetReps?: { min: number; max?: number };
   /** Cardio: the routine's minutes per set. */
   targetMinutes?: number;
+  /**
+   * Done on a different machine (another gym): its loads do not compare
+   * with the usual ones, so no records and no "last time" from them.
+   */
+  otherEquipment?: boolean;
   notes?: string;
   sets: SetEntry[];
 }
@@ -66,6 +71,8 @@ export interface CompletedExercise {
   notes?: string;
   /** Exercises sharing an id were done as a superset. */
   supersetId?: string;
+  /** Different machine (another gym): kept out of records and comparisons. */
+  otherEquipment?: boolean;
   sets?: CompletedSet[];
 }
 

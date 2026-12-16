@@ -115,7 +115,7 @@ export function ExerciseCompare({
         options={shared.map((item) => ({
           value: item.id,
           label: item.name,
-          detail: `${item.sessions} treinos somando vocês dois`,
+          detail: `${item.sessions} ${item.sessions === 1 ? 'treino' : 'treinos'} somando vocês dois`,
         }))}
         className="mb-3"
       />

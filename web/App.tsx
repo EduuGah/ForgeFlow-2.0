@@ -1,5 +1,10 @@
-import { useEffect, useState } from 'react';
-import { useAppStore, type FinishResult } from './store';
+import { Suspense, useEffect, useState } from 'react';
+import {
+  BehindWorkout,
+  useAppStore,
+  useStoreValue,
+  type FinishResult,
+} from './store';
 import {
   NavigationProvider,
   StackHost,
@@ -7,6 +12,34 @@ import {
   type Route,
 } from './navigation/Navigator';
 import { BottomNav, DOCK_GAP, NAV_HEIGHT } from './navigation/BottomNav';
+import {
+  AchievementsScreen,
+  ChatScreen,
+  EditProfileScreen,
+  ExerciseDetailScreen,
+  FriendScreen,
+  GoalsScreen,
+  GymDetailScreen,
+  GymsScreen,
+  HistoryScreen,
+  HydrationScreen,
+  ImportScreen,
+  LibraryScreen,
+  MeasurementsScreen,
+  MessagesScreen,
+  NotificationsScreen,
+  NutritionScreen,
+  preloadScreens,
+  ProfileScreen,
+  ProgressScreen,
+  RELOADED,
+  RoutineEditorScreen,
+  ScreenLoading,
+  SettingsScreen,
+  SocialScreen,
+  TutorialScreen,
+  WorkoutDetailScreen,
+} from './navigation/lazyScreens';
 import { ConfirmProvider, ToastProvider, useToast } from './ui/Overlay';
 import { ActiveWorkoutScreen } from './features/ActiveWorkout';
 import { RestTimerWatcher } from './features/RestTimer';
@@ -16,20 +49,8 @@ import { WorkoutSummary } from './features/WorkoutSummary';
 import { tutorial, useTutorialOpen } from './lib/tutorial';
 import { SplashScreen } from './screens/SplashScreen';
 import { WelcomeScreen } from './screens/WelcomeScreen';
-import { TutorialScreen } from './screens/TutorialScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { RoutinesScreen } from './screens/RoutinesScreen';
-import { ProgressScreen } from './screens/ProgressScreen';
-import { ProfileScreen } from './screens/ProfileScreen';
-import { AchievementsScreen } from './screens/AchievementsScreen';
-import { GoalsScreen } from './screens/GoalsScreen';
-import { HydrationScreen } from './screens/HydrationScreen';
-import { NutritionScreen } from './screens/NutritionScreen';
-import { SocialScreen } from './screens/SocialScreen';
-import { FriendScreen } from './screens/FriendScreen';
-import { ChatScreen } from './screens/ChatScreen';
-import { NotificationsScreen } from './screens/NotificationsScreen';
-import { MessagesScreen } from './screens/MessagesScreen';
 import { takeDeepLink, useDeepLink } from './features/deepLink';
 import { useOpenLink } from './features/useOpenLink';
 import { notify } from './features/notificationFeed';
@@ -46,16 +67,6 @@ import {
   onIncomingMessage,
   resumeFriends,
 } from './features/useFriends';
-import { SettingsScreen } from './screens/SettingsScreen';
-import { EditProfileScreen } from './screens/EditProfileScreen';
-import { LibraryScreen } from './screens/LibraryScreen';
-import { HistoryScreen } from './screens/HistoryScreen';
-import { GymDetailScreen, GymsScreen } from './screens/GymsScreen';
-import { ExerciseDetailScreen } from './screens/ExerciseDetailScreen';
-import { WorkoutDetailScreen } from './screens/WorkoutDetailScreen';
-import { RoutineEditorScreen } from './screens/RoutineEditorScreen';
-import { ImportScreen } from './screens/ImportScreen';
-import { MeasurementsScreen } from './screens/MeasurementsScreen';
 
 export default function App() {
   return (
@@ -70,10 +81,13 @@ export default function App() {
 }
 
 function AppGate() {
-  const { isAuthLoading, currentUser, hasOnboarded } = useAppStore();
+  // Slices only: the whole state would redraw the app on every set typed.
+  const isAuthLoading = useStoreValue((state) => state.isAuthLoading);
+  const signedIn = useStoreValue((state) => state.currentUser !== null);
+  const hasOnboarded = useStoreValue((state) => state.hasOnboarded);
   const tutorialOpen = useTutorialOpen();
   if (isAuthLoading) return <SplashScreen />;
-  if (!currentUser && !hasOnboarded)
+  if (!signedIn && !hasOnboarded)
     return (
       <>
         <WelcomeScreen />
@@ -84,7 +98,11 @@ function AppGate() {
     <>
       <LoginErrorWatcher />
       <MainShell />
-      {tutorialOpen && <TutorialScreen onDone={tutorial.finish} />}
+      {tutorialOpen && (
+        <Suspense fallback={null}>
+          <TutorialScreen onDone={tutorial.finish} />
+        </Suspense>
+      )}
     </>
   );
 }
@@ -143,21 +161,38 @@ function renderRoute(route: Route) {
 const BOTTOM_INSET = `calc(${NAV_HEIGHT + DOCK_GAP + 24}px + env(safe-area-inset-bottom))`;
 
 function MainShell() {
-  const { tab, push } = useNavigation();
+  const { tab, push, workoutOpen } = useNavigation();
+  const training = useStoreValue((state) => state.activeWorkout !== null);
   const [summary, setSummary] = useState<FinishResult | null>(null);
+  useEffect(() => {
+    preloadScreens();
+    // This page loaded fine: a later failed chunk may reload once again.
+    sessionStorage.removeItem(RELOADED);
+  }, []);
 
   return (
     <div
       className="min-h-dvh animate-fade-in"
       style={{ paddingBottom: BOTTOM_INSET }}
     >
-      <main>
-        {tab === 'home' && <HomeScreen />}
-        {tab === 'routines' && <RoutinesScreen />}
-        {tab === 'progress' && <ProgressScreen />}
-        {tab === 'profile' && <ProfileScreen />}
-      </main>
-      <StackHost render={renderRoute} bottomInset={BOTTOM_INSET} />
+      <BehindWorkout value={workoutOpen && training}>
+        <main>
+          {tab === 'home' && <HomeScreen />}
+          {tab === 'routines' && <RoutinesScreen />}
+          <Suspense fallback={<ScreenLoading />}>
+            {tab === 'progress' && <ProgressScreen />}
+            {tab === 'profile' && <ProfileScreen />}
+          </Suspense>
+        </main>
+        <StackHost
+          render={(route) => (
+            <Suspense fallback={<ScreenLoading />}>
+              {renderRoute(route)}
+            </Suspense>
+          )}
+          bottomInset={BOTTOM_INSET}
+        />
+      </BehindWorkout>
       <BottomNav />
       <ActiveWorkoutScreen
         onFinished={(result) => {

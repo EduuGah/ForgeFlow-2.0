@@ -1,14 +1,20 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   BatteryCharging,
   BellRing,
   CalendarDays,
+  Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
+  Folder,
   Library,
+  Moon,
   Plus,
 } from 'lucide-react';
 import { actions, useAppStore } from '../store';
+import { folderLabel, groupRoutines } from '../lib/folders';
 import { formatRepRange } from '../lib/format';
 import { haptic } from '../lib/haptics';
 import { notificationPermission } from '../lib/notify';
@@ -22,7 +28,7 @@ import {
 } from '../lib/trainingPlan';
 import { Button } from '../ui/Button';
 import { Badge, InlineNotice } from '../ui/Feedback';
-import { SelectField, Switch, TextField } from '../ui/Form';
+import { Switch, TextField } from '../ui/Form';
 import { Card } from '../ui/Layout';
 import { Sheet, useToast } from '../ui/Overlay';
 import { cx } from '../ui/core';
@@ -140,17 +146,17 @@ export function AgendaSheet({
   open: boolean;
   onClose: () => void;
 }) {
-  const { templates, currentUser } = useAppStore();
+  const { templates, folders, currentUser } = useAppStore();
   const plan = useTrainingPlan();
   const toast = useToast();
   const deload = deloadActive(plan);
-  const options = [
-    { value: '', label: 'Descanso' },
-    ...templates.map((template) => ({
-      value: template.id,
-      label: template.name,
-    })),
-  ];
+  const [choosing, setChoosing] = useState<number | null>(null);
+  const routineOf = (day: number) =>
+    templates.find((template) => template.id === plan.days[day]) ?? null;
+  const folderOf = (folderId: string | undefined) =>
+    folderId && folders.some((folder) => folder.id === folderId)
+      ? folderLabel(folders, folderId)
+      : null;
 
   const toggleReminder = async (enabled: boolean) => {
     updatePlan((current) => ({
@@ -174,29 +180,63 @@ export function AgendaSheet({
             Crie uma rotina ou adicione um programa pronto para montar a agenda.
           </InlineNotice>
         )}
-        <div className="space-y-2">
-          {ORDER.map((day) => (
-            <SelectField
-              key={day}
-              label={WEEKDAYS[day]}
-              value={
-                plan.days[day] &&
-                templates.some((template) => template.id === plan.days[day])
-                  ? (plan.days[day] as string)
-                  : ''
-              }
-              onChange={(value) =>
-                updatePlan((current) => ({
-                  ...current,
-                  days: current.days.map((id, index) =>
-                    index === day ? value || null : id,
-                  ),
-                }))
-              }
-              options={options}
-            />
-          ))}
-        </div>
+        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+          {ORDER.map((day) => {
+            const routine = routineOf(day);
+            const folder = folderOf(routine?.folderId);
+            return (
+              <li key={day}>
+                <button
+                  type="button"
+                  onClick={() => setChoosing(day)}
+                  className="flex w-full items-center gap-3 px-3 py-2.5 text-left active:bg-raised"
+                >
+                  <span className="text-footnote w-16 shrink-0 font-semibold text-ink-2">
+                    {WEEKDAYS[day]}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={cx(
+                        'text-body block truncate',
+                        routine ? 'font-semibold' : 'text-ink-3',
+                      )}
+                    >
+                      {routine?.name ?? 'Descanso'}
+                    </span>
+                    {folder && (
+                      <span className="text-caption flex items-center gap-1 truncate text-ink-3">
+                        <Folder size={11} aria-hidden="true" />
+                        {folder}
+                      </span>
+                    )}
+                  </span>
+                  <ChevronRight
+                    size={16}
+                    className="shrink-0 text-ink-3"
+                    aria-hidden="true"
+                  />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <RoutineChooserSheet
+          open={choosing !== null}
+          onClose={() => setChoosing(null)}
+          title={choosing === null ? '' : WEEKDAYS[choosing]}
+          value={choosing === null ? null : (routineOf(choosing)?.id ?? null)}
+          onChoose={(id) => {
+            const day = choosing;
+            if (day === null) return;
+            updatePlan((current) => ({
+              ...current,
+              days: current.days.map((value, index) =>
+                index === day ? id : value,
+              ),
+            }));
+            setChoosing(null);
+          }}
+        />
 
         <section className="space-y-3 rounded-lg bg-raised p-3">
           <div className="flex items-center gap-4">
@@ -282,6 +322,181 @@ export function AgendaSheet({
           )}
         </section>
       </div>
+    </Sheet>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Choosing a day's routine: folder first, then the routine            */
+/* ------------------------------------------------------------------ */
+
+function RoutineChooserSheet({
+  open,
+  onClose,
+  title,
+  value,
+  onChoose,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  value: string | null;
+  /** A routine id, or null for a rest day. */
+  onChoose: (id: string | null) => void;
+}) {
+  const { templates, folders } = useAppStore();
+  const groups = useMemo(
+    () =>
+      groupRoutines(templates, folders)
+        .filter((group) => group.templates.length > 0)
+        .map((group) => ({
+          key: group.folder?.id ?? 'loose',
+          name: group.folder
+            ? folderLabel(folders, group.folder.id)
+            : 'Sem pasta',
+          templates: group.templates,
+        })),
+    [templates, folders],
+  );
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (open) setOpenKey(null);
+  }
+  // With a single folder there is nothing to choose first.
+  const group =
+    groups.length === 1
+      ? groups[0]
+      : (groups.find((item) => item.key === openKey) ?? null);
+  const row =
+    'flex w-full items-center gap-3 px-3 py-3 text-left active:bg-raised';
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={title}
+      description={
+        group ? 'Escolha a rotina.' : 'Escolha a pasta e depois a rotina.'
+      }
+    >
+      {group ? (
+        <div className="space-y-2">
+          {groups.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setOpenKey(null)}
+              className="text-footnote -ml-1 inline-flex items-center gap-0.5 font-semibold text-brand-ink"
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+              Pastas
+            </button>
+          )}
+          <p className="text-micro flex items-center gap-1 font-semibold tracking-wider text-ink-3 uppercase">
+            <Folder size={12} aria-hidden="true" />
+            {group.name}
+          </p>
+          <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+            {group.templates.map((template) => (
+              <li key={template.id}>
+                <button
+                  type="button"
+                  aria-pressed={template.id === value}
+                  onClick={() => onChoose(template.id)}
+                  className={cx(row, template.id === value && 'bg-brand-soft')}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="text-body block truncate font-semibold">
+                      {template.name}
+                    </span>
+                    <span className="text-caption block truncate text-ink-2">
+                      {template.exercises.length === 0
+                        ? 'Sem exercícios'
+                        : template.exercises
+                            .slice(0, 3)
+                            .map((item) => item.exerciseName)
+                            .join(' · ')}
+                    </span>
+                  </span>
+                  {template.id === value && (
+                    <Check
+                      size={18}
+                      className="shrink-0 text-brand-ink"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line">
+          <li>
+            <button
+              type="button"
+              aria-pressed={value === null}
+              onClick={() => onChoose(null)}
+              className={cx(row, value === null && 'bg-brand-soft')}
+            >
+              <Moon
+                size={18}
+                className="shrink-0 text-ink-2"
+                aria-hidden="true"
+              />
+              <span className="text-body min-w-0 flex-1 font-semibold">
+                Descanso
+              </span>
+              {value === null && (
+                <Check
+                  size={18}
+                  className="shrink-0 text-brand-ink"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+          </li>
+          {groups.map((item) => {
+            const chosen = item.templates.some(
+              (template) => template.id === value,
+            );
+            return (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  onClick={() => setOpenKey(item.key)}
+                  className={row}
+                >
+                  <Folder
+                    size={18}
+                    className={cx(
+                      'shrink-0',
+                      chosen ? 'text-brand-ink' : 'text-ink-2',
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="text-body block truncate font-semibold">
+                      {item.name}
+                    </span>
+                    <span className="text-caption block text-ink-2">
+                      {item.templates.length}{' '}
+                      {item.templates.length === 1 ? 'rotina' : 'rotinas'}
+                      {chosen ? ' · escolhida aqui' : ''}
+                    </span>
+                  </span>
+                  <ChevronRight
+                    size={16}
+                    className="shrink-0 text-ink-3"
+                    aria-hidden="true"
+                  />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </Sheet>
   );
 }

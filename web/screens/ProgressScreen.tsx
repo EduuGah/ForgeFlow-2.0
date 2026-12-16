@@ -374,7 +374,9 @@ export function ProgressScreen() {
                   label: muscleLabel(share.group),
                   value: share.sets,
                 }))}
-                formatValue={(value) => `${formatNumber(value, 0)} séries`}
+                formatValue={(value) =>
+                  `${formatNumber(value, 0)} ${value === 1 ? 'série' : 'séries'}`
+                }
               />
             )}
           </Card>

@@ -315,7 +315,10 @@ export function liveSnapshot(
   LiveWorkout,
   'name' | 'startedAt' | 'doneSets' | 'totalSets' | 'currentExercise' | 'detail'
 > {
-  const sets = workout.exercises.flatMap((exercise) => exercise.sets);
+  // Working sets only, like the workout screen's "5/12 séries".
+  const sets = workout.exercises
+    .flatMap((exercise) => exercise.sets)
+    .filter((set) => set.setType === 'working');
   const current = workout.exercises.find((exercise) =>
     exercise.sets.some((set) => !set.completed),
   );

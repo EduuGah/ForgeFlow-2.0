@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { ChevronRight, MapPin, Share2 } from 'lucide-react';
+import {
+  Building2,
+  ChevronRight,
+  MapPin,
+  MoreHorizontal,
+  Share2,
+} from 'lucide-react';
 import { actions, findExercise, useAppStore } from '../store';
 import { gymOf } from '../lib/gyms';
 import { GymPickerSheet } from '../features/GymPicker';
@@ -25,6 +31,7 @@ import { ShareSheet } from '../features/ShareSheet';
 import { ReceivedReactions, useReactions } from '../features/Reactions';
 import { CommentsThread, useComments } from '../features/Comments';
 import { MuscleMapCard, historyMuscleWork } from '../features/MuscleMap';
+import { ActionSheet, useToast } from '../ui/Overlay';
 import { cx } from '../ui/core';
 
 export function WorkoutDetailScreen({ workoutId }: { workoutId: string }) {
@@ -32,6 +39,8 @@ export function WorkoutDetailScreen({ workoutId }: { workoutId: string }) {
   const { pop, push } = useNavigation();
   const [gymOpen, setGymOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [menuIndex, setMenuIndex] = useState<number | null>(null);
+  const toast = useToast();
   const workout = history.find((item) => item.id === workoutId);
   const reactions = useReactions(
     currentUser && workout ? [{ ownerId: currentUser.uid, workoutId }] : [],
@@ -103,7 +112,7 @@ export function WorkoutDetailScreen({ workoutId }: { workoutId: string }) {
             )}
             <span className="sr-only">. Trocar academia</span>
           </button>
-          <div className="mt-4 grid grid-cols-4 gap-3">
+          <div className="mt-4 flex flex-wrap justify-between gap-x-4 gap-y-3">
             <Stat
               label="Tempo"
               value={formatDurationMinutes(workout.durationMinutes)}
@@ -190,6 +199,52 @@ export function WorkoutDetailScreen({ workoutId }: { workoutId: string }) {
           </p>
         )}
 
+        <ActionSheet
+          open={menuIndex !== null}
+          onClose={() => setMenuIndex(null)}
+          title={
+            menuIndex === null
+              ? ''
+              : (workout.exercises[menuIndex]?.exerciseName ?? '')
+          }
+          actions={
+            menuIndex === null || !workout.exercises[menuIndex]
+              ? []
+              : [
+                  workout.exercises[menuIndex].otherEquipment
+                    ? {
+                        label: 'Desmarcar máquina de outra academia',
+                        description:
+                          'Volta a contar para recordes e para "Última vez".',
+                        icon: Building2,
+                        onSelect: () =>
+                          actions.setWorkoutExerciseOtherEquipment(
+                            workout.id,
+                            menuIndex,
+                            false,
+                          ),
+                      }
+                    : {
+                        label: 'Máquina de outra academia',
+                        description:
+                          'Pesos diferentes do normal: saem dos recordes, dos gráficos e de "Última vez".',
+                        icon: Building2,
+                        onSelect: () => {
+                          actions.setWorkoutExerciseOtherEquipment(
+                            workout.id,
+                            menuIndex,
+                            true,
+                          );
+                          toast({
+                            title: 'Marcado como outra academia',
+                            description:
+                              'Os recordes foram recalculados sem esse exercício.',
+                          });
+                        },
+                      },
+                ]
+          }
+        />
         <ul className="mt-5 space-y-3 px-4" role="list">
           {workout.exercises.map((exercise, index) => {
             const catalog = exercise.exerciseId
@@ -206,48 +261,63 @@ export function WorkoutDetailScreen({ workoutId }: { workoutId: string }) {
                 key={`${exercise.exerciseName}-${index}`}
                 className="overflow-hidden rounded-lg border border-line bg-surface"
               >
-                <button
-                  type="button"
-                  disabled={!catalog}
-                  onClick={() =>
-                    catalog &&
-                    push({ name: 'exercise', exerciseId: catalog.id })
-                  }
-                  className="flex w-full items-center gap-3 p-3 text-left active:bg-raised disabled:cursor-default disabled:active:bg-transparent"
-                >
-                  <ExerciseThumb
-                    muscle={muscle}
-                    exerciseId={catalog?.id}
-                    size={40}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="text-headline block truncate font-semibold">
-                      {exercise.exerciseName}
-                    </span>
-                    <span className="text-caption flex flex-wrap items-center gap-x-1.5 text-ink-2 tabular">
-                      {exercise.supersetId && (
-                        <span className="text-micro rounded-sm bg-brand-soft px-1.5 py-0.5 font-semibold text-brand-ink">
-                          SUPERSET {supersetLetter(exercise.supersetId)}
-                        </span>
-                      )}
-                      {exercise.setsCount > 0 && (
-                        <span>
-                          {exercise.setsCount}{' '}
-                          {exercise.setsCount === 1 ? 'série' : 'séries'}
-                          {exercise.totalVolumeKg > 0 &&
-                            ` · ${formatWeight(exercise.totalVolumeKg)} kg`}
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                  {catalog && (
-                    <ChevronRight
-                      size={20}
-                      className="text-ink-3"
-                      aria-hidden="true"
+                <div className="flex items-center">
+                  <button
+                    type="button"
+                    disabled={!catalog}
+                    onClick={() =>
+                      catalog &&
+                      push({ name: 'exercise', exerciseId: catalog.id })
+                    }
+                    className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left active:bg-raised disabled:cursor-default disabled:active:bg-transparent"
+                  >
+                    <ExerciseThumb
+                      muscle={muscle}
+                      exerciseId={catalog?.id}
+                      size={40}
                     />
-                  )}
-                </button>
+                    <span className="min-w-0 flex-1">
+                      <span className="text-headline block truncate font-semibold">
+                        {exercise.exerciseName}
+                      </span>
+                      <span className="text-caption flex flex-wrap items-center gap-x-1.5 text-ink-2 tabular">
+                        {exercise.supersetId && (
+                          <span className="text-micro rounded-sm bg-brand-soft px-1.5 py-0.5 font-semibold text-brand-ink">
+                            SUPERSET {supersetLetter(exercise.supersetId)}
+                          </span>
+                        )}
+                        {exercise.otherEquipment && (
+                          <span className="text-micro inline-flex items-center gap-0.5 rounded-sm bg-raised px-1.5 py-0.5 font-semibold text-ink-2">
+                            <Building2 size={11} aria-hidden="true" />
+                            OUTRA ACADEMIA
+                          </span>
+                        )}
+                        {exercise.setsCount > 0 && (
+                          <span>
+                            {exercise.setsCount}{' '}
+                            {exercise.setsCount === 1 ? 'série' : 'séries'}
+                            {exercise.totalVolumeKg > 0 &&
+                              ` · ${formatWeight(exercise.totalVolumeKg)} kg`}
+                          </span>
+                        )}
+                      </span>
+                    </span>
+                    {catalog && (
+                      <ChevronRight
+                        size={20}
+                        className="text-ink-3"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                  <IconButton
+                    icon={MoreHorizontal}
+                    label={`Opções de ${exercise.exerciseName}`}
+                    size="sm"
+                    onClick={() => setMenuIndex(index)}
+                    className="mr-1.5"
+                  />
+                </div>
                 {exercise.notes && (
                   <p className="text-callout mx-3 mb-3 rounded-md bg-raised px-3 py-2 whitespace-pre-line text-ink-2">
                     {exercise.notes}
@@ -315,8 +385,9 @@ export function WorkoutDetailScreen({ workoutId }: { workoutId: string }) {
                 ) : (
                   !exercise.sets && (
                     <p className="text-callout border-t border-line px-3 py-3 text-ink-2">
-                      {exercise.setsCount} séries · melhor carga{' '}
-                      {formatWeight(exercise.bestWeightKg)} kg
+                      {exercise.setsCount}{' '}
+                      {exercise.setsCount === 1 ? 'série' : 'séries'} · melhor
+                      carga {formatWeight(exercise.bestWeightKg)} kg
                     </p>
                   )
                 )}

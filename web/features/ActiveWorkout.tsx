@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowDown,
   ArrowUp,
+  Building2,
   Calculator,
   Check,
   ChevronDown,
@@ -45,7 +46,7 @@ import {
   hasCardioResult,
   hasResult,
   isCardio,
-  previousSetsFor,
+  cachedPreviousSets,
   recordsBySet,
   setLabels,
   setRecordValue,
@@ -195,7 +196,8 @@ export function ActiveWorkoutScreen({
       icon: Trophy,
       message: (
         <>
-          {formatNumber(summary.completedSets, 0)} séries ·{' '}
+          {formatNumber(summary.completedSets, 0)}{' '}
+          {summary.completedSets === 1 ? 'série' : 'séries'} ·{' '}
           {formatWeight(summary.volumeKg)} kg de volume.
           {pending > 0 && (
             <span className="mt-2 block text-warmup">
@@ -365,10 +367,11 @@ export function ActiveWorkoutScreen({
                       index={index}
                       total={workout.exercises.length}
                       current={index === currentIndex}
-                      previous={previousSetsFor(
+                      previous={cachedPreviousSets(
                         history,
                         exercise.exerciseId,
                         exercise.exerciseName,
+                        Boolean(exercise.otherEquipment),
                       )}
                       bests={bests.get(exercise.exerciseId)}
                       handle={handle}
@@ -626,6 +629,8 @@ function ExerciseBlock({
   const [platesOpen, setPlatesOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
   const [collapsedChoice, setCollapsedChoice] = useState<boolean | null>(null);
+  const toast = useToast();
+  const otherGym = Boolean(exercise.otherEquipment);
   const cardio = isCardio(exercise.primaryMuscleGroup);
   const timed = !cardio && isTimedExercise(exercise.exerciseName);
   // The tools fill the next set still to do (or the last one).
@@ -654,7 +659,8 @@ function ExerciseBlock({
     repetitions: set.repetitions,
   }));
   const beats = (type: PersonalRecordType, value: number) =>
-    beatsRecord(bests, type, value);
+    // Another gym's machine: its loads never make a record here.
+    !otherGym && beatsRecord(bests, type, value);
   const setRecords = recordsBySet(recordInputs, beats);
   const recordsIfCompleted = (setIndex: number) =>
     recordsBySet(
@@ -694,6 +700,24 @@ function ExerciseBlock({
         ]
       : []),
     { label: 'Trocar exercício', icon: Replace, onSelect: onSwap },
+    {
+      label: otherGym
+        ? 'Desmarcar máquina de outra academia'
+        : 'Máquina de outra academia',
+      description: otherGym
+        ? 'Volta a contar para recordes e para "Última vez".'
+        : 'Pesos diferentes do normal: não contam para recordes nem para "Última vez".',
+      icon: Building2,
+      onSelect: () => {
+        actions.setExerciseOtherEquipment(index, !otherGym);
+        if (!otherGym)
+          toast({
+            title: 'Máquina de outra academia',
+            description:
+              'Esses pesos ficam fora dos recordes e da comparação com a última vez.',
+          });
+      },
+    },
     ...(!cardio
       ? [
           {
@@ -766,7 +790,7 @@ function ExerciseBlock({
           <h3 className="text-headline truncate font-semibold">
             {exercise.exerciseName}
           </h3>
-          <p className="text-caption flex items-center gap-1.5 text-ink-2 tabular">
+          <p className="text-caption flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-ink-2 tabular">
             {allDone ? (
               <span className="inline-flex items-center gap-1 font-semibold text-brand-ink">
                 <Check size={12} strokeWidth={3} aria-hidden="true" />
@@ -777,6 +801,12 @@ function ExerciseBlock({
               </span>
             ) : (
               <>
+                {otherGym && (
+                  <span className="text-micro inline-flex items-center gap-0.5 rounded-sm bg-raised px-1.5 py-0.5 font-semibold whitespace-nowrap text-ink-2">
+                    <Building2 size={11} aria-hidden="true" />
+                    OUTRA ACADEMIA
+                  </span>
+                )}
                 {doneCount}/{exercise.sets.length} séries
                 {exercise.targetMinutes && (
                   <>

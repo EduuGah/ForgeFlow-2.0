@@ -12,7 +12,9 @@ export function haptic(pattern: Pattern = 'tap'): void {
   try {
     if (
       typeof navigator !== 'undefined' &&
-      typeof navigator.vibrate === 'function'
+      typeof navigator.vibrate === 'function' &&
+      // Before the first tap the browser blocks it and logs an error.
+      navigator.userActivation?.hasBeenActive !== false
     ) {
       navigator.vibrate(PATTERNS[pattern]);
     }

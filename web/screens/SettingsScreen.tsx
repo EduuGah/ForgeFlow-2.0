@@ -230,7 +230,7 @@ export function SettingsScreen() {
     toast({
       tone: 'success',
       title: 'Planilha baixada',
-      description: `${store.history.length} treinos em ${link.download}`,
+      description: `${store.history.length} ${store.history.length === 1 ? 'treino' : 'treinos'} em ${link.download}`,
     });
   };
 

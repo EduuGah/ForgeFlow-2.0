@@ -124,7 +124,8 @@ describe('active workout metrics', () => {
     const summary = summarizeActiveWorkout(activeWorkout());
     expect(summary.volumeKg).toBe(60 * 8 + 62.5 * 6);
     expect(summary.completedSets).toBe(2);
-    expect(summary.totalSets).toBe(4);
+    // 3 working sets: the warm-up is not part of "2 of 3".
+    expect(summary.totalSets).toBe(3);
   });
 });
 

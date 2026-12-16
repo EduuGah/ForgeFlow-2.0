@@ -161,7 +161,8 @@ export function summarizeActiveWorkout(
   if (!active) return summary;
   for (const exercise of active.exercises) {
     for (const set of exercise.sets) {
-      summary.totalSets += 1;
+      // Warm-ups never count as done, so they stay out of the total too.
+      if (set.setType === 'working') summary.totalSets += 1;
       if (isCountedSet(set)) {
         summary.completedSets += 1;
         summary.volumeKg += setVolume(set);
@@ -226,6 +227,7 @@ export function buildCompletedWorkout(
       };
       const notes = exercise.notes?.trim();
       if (notes) completed.notes = notes;
+      if (exercise.otherEquipment) completed.otherEquipment = true;
       return completed;
     })
     .filter((exercise) => (exercise.sets?.length ?? 0) > 0);
@@ -293,7 +295,9 @@ export function detectPersonalRecords(
   const replacedIds: string[] = [];
 
   for (const exercise of workout.exercises) {
-    if (!exercise.exerciseId || !exercise.sets) continue;
+    // Another gym's machine weighs differently: no records from it.
+    if (!exercise.exerciseId || !exercise.sets || exercise.otherEquipment)
+      continue;
     const working = exercise.sets.filter(
       (set) => set.type === 'working' && set.repetitions > 0,
     );
@@ -800,6 +804,8 @@ export interface ExerciseSession {
   bestWeightKg: number;
   bestOneRepMax: number;
   volumeKg: number;
+  /** Done on another gym's machine. */
+  otherEquipment: boolean;
 }
 
 export function exerciseSessions(
@@ -831,24 +837,72 @@ export function exerciseSessions(
         0,
       ),
       volumeKg: entry.totalVolumeKg,
+      otherEquipment: Boolean(entry.otherEquipment),
     });
   }
   return sessions;
 }
 
-/** Sets from the most recent session that recorded per-set detail. */
+/**
+ * Sets from the most recent session that recorded per-set detail, from the
+ * same kind of machine when there is one (`otherEquipment`: another gym's).
+ * One pass over the history: it runs for every exercise on every keystroke
+ * of a workout, so it skips the sorting and records `exerciseSessions` does.
+ */
 export function previousSetsFor(
   history: CompletedWorkout[],
   exerciseId: string,
   exerciseName: string,
+  otherEquipment = false,
 ): CompletedSet[] | null {
-  // Only sets with a result are a useful reference: a failed attempt (0 reps)
-  // would suggest "0 reps" for the next session.
-  for (const session of exerciseSessions(history, exerciseId, exerciseName)) {
-    const lifted = session.sets?.filter(hasResult) ?? [];
-    if (lifted.length > 0) return lifted;
+  let same: { at: number; sets: CompletedSet[] } | null = null;
+  let any: { at: number; sets: CompletedSet[] } | null = null;
+  for (const workout of history) {
+    const entry = workout.exercises.find((ex) =>
+      matchesExercise(ex, exerciseId, exerciseName),
+    );
+    // Only sets with a result are a useful reference: a failed attempt
+    // (0 reps) would suggest "0 reps" for the next session.
+    const lifted = entry?.sets?.filter(hasResult) ?? [];
+    if (!entry || lifted.length === 0) continue;
+    const at = completedTime(workout);
+    if (!any || at > any.at) any = { at, sets: lifted };
+    if (
+      Boolean(entry.otherEquipment) === otherEquipment &&
+      (!same || at > same.at)
+    )
+      same = { at, sets: lifted };
   }
-  return null;
+  return (same ?? any)?.sets ?? null;
+}
+
+const previousCache = new WeakMap<
+  CompletedWorkout[],
+  Map<string, CompletedSet[] | null>
+>();
+
+/**
+ * `previousSetsFor`, remembered per history: the same history (state keeps
+ * the array until it changes) answers again without another pass.
+ */
+export function cachedPreviousSets(
+  history: CompletedWorkout[],
+  exerciseId: string,
+  exerciseName: string,
+  otherEquipment = false,
+): CompletedSet[] | null {
+  let cache = previousCache.get(history);
+  if (!cache) {
+    cache = new Map();
+    previousCache.set(history, cache);
+  }
+  const key = `${exerciseId}\u0000${exerciseName}\u0000${otherEquipment}`;
+  if (!cache.has(key))
+    cache.set(
+      key,
+      previousSetsFor(history, exerciseId, exerciseName, otherEquipment),
+    );
+  return cache.get(key) ?? null;
 }
 
 /**

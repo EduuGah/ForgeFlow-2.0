@@ -134,10 +134,13 @@ export function strengthTrend(
 ): StrengthTrend | null {
   const since = now.getTime() - windowDays * DAY;
   const read = SESSION_VALUE[metric];
+  // Another gym's machine would bend the line: left out.
   const sessions = exerciseSessions(history, exerciseId, exerciseName)
     .filter(
       (session) =>
-        read(session) > 0 && Date.parse(session.completedAt) >= since,
+        !session.otherEquipment &&
+        read(session) > 0 &&
+        Date.parse(session.completedAt) >= since,
     )
     .map((session) => ({
       date: session.completedAt,
@@ -205,7 +208,12 @@ export function trackedLifts(
   for (const workout of history) {
     if (Date.parse(workout.completedAt) < since) continue;
     for (const exercise of workout.exercises) {
-      if (!exercise.exerciseId || !(exercise.bestWeightKg > 0)) continue;
+      if (
+        !exercise.exerciseId ||
+        exercise.otherEquipment ||
+        !(exercise.bestWeightKg > 0)
+      )
+        continue;
       const entry = counts.get(exercise.exerciseId) ?? {
         exerciseId: exercise.exerciseId,
         exerciseName: exercise.exerciseName,

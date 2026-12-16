@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   ChevronRight,
   Lightbulb,
   Plus,
@@ -26,11 +27,11 @@ import {
 } from '../lib/training';
 import type { PersonalRecordItem, PersonalRecordType } from '../lib/types';
 import { useNavigation } from '../navigation/Navigator';
-import { exerciseGuide } from '../data/guides';
+import { useExerciseGuide } from '../data/guideLoader';
 import { exerciseMedia } from '../data/exerciseMedia';
 import { ExerciseAnimation } from '../features/ExerciseAnimation';
 import { ExerciseMuscles } from '../features/ExerciseMuscles';
-import { Button, IconButton } from '../ui/Button';
+import { Button, IconButton, Spinner } from '../ui/Button';
 import { LineChart } from '../ui/Charts';
 import { EmptyState, ExerciseThumb, Medal, RecordBadge } from '../ui/Feedback';
 import { SegmentedControl, Tabs } from '../ui/Form';
@@ -99,6 +100,7 @@ export function ExerciseDetailView({
   const exercise = findExercise(exerciseId);
   const [tab, setTab] = useState<DetailTab>('summary');
   const [metric, setMetric] = useState<Metric>('weight');
+  const guide = useExerciseGuide(exerciseId);
 
   const sessions = useMemo(
     () =>
@@ -117,10 +119,12 @@ export function ExerciseDetailView({
   }
 
   const records = prs.filter((record) => record.exerciseId === exercise.id);
-  const repBests = repRangeBests(sessions);
+  // Another gym's machine does not compare: out of charts and bests.
+  const comparable = sessions.filter((session) => !session.otherEquipment);
+  const repBests = repRangeBests(comparable);
   const recordOf = (type: PersonalRecordType) =>
     records.find((record) => record.type === type);
-  const chartData = [...sessions]
+  const chartData = [...comparable]
     .reverse()
     .slice(-24)
     .map((session) => ({
@@ -130,7 +134,7 @@ export function ExerciseDetailView({
     }));
   const best = Math.max(
     0,
-    ...sessions.map((session) => metricOf(session, metric)),
+    ...comparable.map((session) => metricOf(session, metric)),
   );
   const inWorkout = activeWorkout?.exercises.some(
     (item) => item.exerciseId === exercise.id,
@@ -141,7 +145,6 @@ export function ExerciseDetailView({
     .map((step) => step.trim())
     .filter(Boolean);
   const focus = steps[0]?.startsWith('Foco:') ? steps.shift() : undefined;
-  const guide = exerciseGuide(exercise.id);
 
   return (
     <div className={cx(!embedded && 'app-column')}>
@@ -333,7 +336,11 @@ export function ExerciseDetailView({
           className="animate-fade-in px-4 pt-5 pb-6"
         >
           <h2 className="text-title font-bold">{exercise.name}</h2>
-          {guide ? (
+          {guide === undefined ? (
+            <div className="grid place-items-center py-12 text-ink-3">
+              <Spinner size={22} />
+            </div>
+          ) : guide ? (
             <>
               <p className="text-callout mt-1 text-ink-2">{guide.muscles}</p>
               <ExerciseAnimation
@@ -498,6 +505,12 @@ function SessionBlock({
           <span className="text-footnote text-ink-2">
             {formatDateTime(session.completedAt)}
           </span>
+          {session.otherEquipment && (
+            <span className="text-micro mt-1 flex w-fit items-center gap-0.5 rounded-sm bg-raised px-1.5 py-0.5 font-semibold text-ink-2">
+              <Building2 size={11} aria-hidden="true" />
+              OUTRA ACADEMIA · FORA DOS RECORDES
+            </span>
+          )}
         </span>
         {onOpen && (
           <ChevronRight size={20} className="text-ink-3" aria-hidden="true" />

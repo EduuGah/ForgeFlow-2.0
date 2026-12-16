@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 import { systemExercises } from '../src/data/seeds/systemExercises';
 import type { Exercise } from '../src/domain/training/entities';
 import {
@@ -67,6 +67,7 @@ import type {
   ActiveExerciseSession,
   ActiveWorkoutState,
   BodyMeasurement,
+  CompletedExercise,
   CompletedWorkout,
   GoalItem,
   Gym,
@@ -173,6 +174,35 @@ function storageKey(userId: string | null | undefined): string {
   return userId ? `forgeflow_v2_user_${userId}` : 'forgeflow_v2_guest';
 }
 
+/**
+ * The workout in progress and its rest timer, saved apart: they change on
+ * every set, and rewriting the whole history each time stalls the phone.
+ */
+function sessionKey(userId: string | null | undefined): string {
+  return `${storageKey(userId)}_session`;
+}
+
+/** The saved data, with the workout in progress from its own entry. */
+function readSaved(
+  userId: string | null | undefined,
+): Record<string, unknown> | null {
+  const saved = localStorage.getItem(storageKey(userId));
+  if (!saved) return null;
+  const raw = JSON.parse(saved) as Record<string, unknown>;
+  const session = localStorage.getItem(sessionKey(userId));
+  if (session) {
+    const current = JSON.parse(session) as Record<string, unknown>;
+    raw.activeWorkout = current.activeWorkout ?? null;
+    if (current.restTimer) raw.restTimer = current.restTimer;
+  }
+  return raw;
+}
+
+function removeSaved(userId: string | null | undefined) {
+  localStorage.removeItem(storageKey(userId));
+  localStorage.removeItem(sessionKey(userId));
+}
+
 function defaultProfile(user: AppUser | null): UserProfile {
   return {
     name: user?.displayName || (user ? 'Atleta ForgeFlow' : 'Atleta'),
@@ -273,8 +303,7 @@ function loadData(user: AppUser | null): PersistedData {
   const defaults = defaultData(user);
   let raw: Record<string, unknown> | null = null;
   try {
-    const saved = localStorage.getItem(storageKey(user?.uid));
-    raw = saved ? (JSON.parse(saved) as Record<string, unknown>) : null;
+    raw = readSaved(user?.uid);
   } catch {
     raw = null;
   }
@@ -380,9 +409,8 @@ const GUEST_LISTS = [
  */
 function adoptGuestData(user: AppUser) {
   try {
-    const saved = localStorage.getItem(storageKey(null));
-    if (!saved || localStorage.getItem(storageKey(user.uid))) return;
-    const guest = JSON.parse(saved) as Record<string, unknown>;
+    const guest = readSaved(null);
+    if (!guest || localStorage.getItem(storageKey(user.uid))) return;
     const hasContent =
       Boolean(guest.activeWorkout) ||
       GUEST_LISTS.some((key) => asArray(guest[key], []).length > 0);
@@ -413,7 +441,7 @@ function adoptGuestData(user: AppUser) {
         lastSyncedAt: null,
       }),
     );
-    localStorage.removeItem(storageKey(null));
+    removeSaved(null);
   } catch {
     // Storage unavailable: the guest data simply stays on the guest side.
   }
@@ -484,16 +512,42 @@ let state: AppState = {
 
 const listeners = new Set<() => void>();
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+/** What the main entry last saved, to skip rewriting it when unchanged. */
+let savedMain: { key: string; data: PersistedData } | null = null;
+
+/** Only the workout in progress (or its rest timer) changed. */
+function onlySessionChanged(previous: PersistedData, next: PersistedData) {
+  return (Object.keys(next) as (keyof PersistedData)[]).every(
+    (field) =>
+      field === 'activeWorkout' ||
+      field === 'restTimer' ||
+      previous[field] === next[field],
+  );
+}
 
 function persistNow() {
   if (persistTimer) {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
+  const uid = state.currentUser?.uid;
+  const key = storageKey(uid);
+  const data = pickPersisted(state);
   try {
+    if (
+      !savedMain ||
+      savedMain.key !== key ||
+      !onlySessionChanged(savedMain.data, data)
+    ) {
+      localStorage.setItem(key, JSON.stringify(data));
+      savedMain = { key, data };
+    }
     localStorage.setItem(
-      storageKey(state.currentUser?.uid),
-      JSON.stringify(pickPersisted(state)),
+      sessionKey(uid),
+      JSON.stringify({
+        activeWorkout: data.activeWorkout,
+        restTimer: data.restTimer,
+      }),
     );
   } catch (error) {
     console.warn('ForgeFlow: não foi possível salvar localmente.', error);
@@ -1147,7 +1201,7 @@ export const actions = {
     // finds nothing left to save.
     switchUser(null);
     try {
-      localStorage.removeItem(storageKey(user.uid));
+      removeSaved(user.uid);
     } catch {
       // Storage unavailable: nothing was kept there either.
     }
@@ -1339,6 +1393,16 @@ export const actions = {
 
   setExerciseRest: (index: number, restSeconds: number) => {
     updateExercise(index, (exercise) => ({ ...exercise, restSeconds }));
+  },
+
+  /** Marks an exercise of the session as done on another gym's machine. */
+  setExerciseOtherEquipment: (index: number, otherEquipment: boolean) => {
+    updateExercise(index, (exercise) => {
+      const next = { ...exercise };
+      if (otherEquipment) next.otherEquipment = true;
+      else delete next.otherEquipment;
+      return next;
+    });
   },
 
   addSetToActiveExercise: (
@@ -1580,6 +1644,35 @@ export const actions = {
   },
 
   /** Sets (or clears, with `null`) the gym of a finished workout. */
+  /**
+   * Marks (or unmarks) an exercise of a finished workout as done on another
+   * gym's machine; records are rebuilt without (or with) it.
+   */
+  setWorkoutExerciseOtherEquipment: (
+    workoutId: string,
+    exerciseIndex: number,
+    otherEquipment: boolean,
+  ) => {
+    const workout = state.history.find((item) => item.id === workoutId);
+    const exercise = workout?.exercises[exerciseIndex];
+    if (!workout || !exercise) return;
+    if (Boolean(exercise.otherEquipment) === otherEquipment) return;
+    const changed: CompletedExercise = { ...exercise };
+    if (otherEquipment) changed.otherEquipment = true;
+    else delete changed.otherEquipment;
+    const updated: CompletedWorkout = {
+      ...workout,
+      exercises: workout.exercises.map((item, index) =>
+        index === exerciseIndex ? changed : item,
+      ),
+    };
+    commitHistory(
+      state.history.map((item) => (item.id === workoutId ? updated : item)),
+      new Set(),
+      new Set(),
+    );
+  },
+
   setWorkoutGym: (workoutId: string, gymId: string | null) => {
     const existing = state.history.find((workout) => workout.id === workoutId);
     if (!existing || (existing.gymId ?? null) === gymId) return;
@@ -2121,8 +2214,33 @@ export function useProfilePhoto(): string | null {
   return chosen || google || null;
 }
 
+/**
+ * Screens hidden behind the open workout: they keep the state they had and
+ * skip the workout's own changes (each set typed), which they cannot show
+ * anyway. They catch up as soon as the workout is closed.
+ */
+export const BehindWorkout = createContext(false);
+
+let quietSnapshot: AppState = state;
+
+/** `state`, kept as the same reference while only the workout changed. */
+function getQuietSnapshot(): AppState {
+  if (quietSnapshot === state) return quietSnapshot;
+  const keys = Object.keys(state) as (keyof AppState)[];
+  const onlyWorkout = keys.every(
+    (key) =>
+      key === 'activeWorkout' ||
+      key === 'restTimer' ||
+      quietSnapshot[key] === state[key],
+  );
+  if (!onlyWorkout) quietSnapshot = state;
+  return quietSnapshot;
+}
+
 export function useAppStore() {
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const behindWorkout = useContext(BehindWorkout);
+  const read = behindWorkout ? getQuietSnapshot : getSnapshot;
+  const snapshot = useSyncExternalStore(subscribe, read, read);
   const index = exerciseIndex();
   return {
     ...snapshot,
