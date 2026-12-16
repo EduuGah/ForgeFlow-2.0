@@ -32,6 +32,7 @@ import { Switch, TextField } from '../ui/Form';
 import { Card } from '../ui/Layout';
 import { Sheet, useToast } from '../ui/Overlay';
 import { cx } from '../ui/core';
+import { isNativeApp } from '../lib/native';
 import { PushSetup } from './PushSetup';
 import { registerPush } from './pushRegistration';
 import { updatePlan, useTrainingPlan } from './trainingPlan';
@@ -269,7 +270,7 @@ export function AgendaSheet({
                     }));
                 }}
               />
-              {currentUser ? (
+              {currentUser || isNativeApp ? (
                 <PushSetup />
               ) : (
                 <InlineNotice tone="info">

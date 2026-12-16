@@ -37,6 +37,13 @@ import {
 } from '../lib/offlineMedia';
 import { ACCENTS, useTheme, type ThemePreference } from '../lib/theme';
 import { workoutsToCsv } from '../lib/exportCsv';
+import { setKeepAwake, useKeepAwake } from '../lib/keepAwake';
+import {
+  exactAlarmsAllowed,
+  isNativeApp,
+  nativeShareFile,
+  openExactAlarmSettings,
+} from '../lib/native';
 import {
   REST_SOUNDS,
   REST_VIBRATIONS,
@@ -185,6 +192,15 @@ export function SettingsScreen() {
     }
   };
 
+  /** Inside the app the share sheet saves the file (Drive, Files) or sends it. */
+  const saveInApp = async (blob: Blob, fileName: string) => {
+    try {
+      await nativeShareFile(blob, fileName);
+    } catch {
+      toast({ tone: 'error', title: 'Não foi possível salvar o arquivo' });
+    }
+  };
+
   const exportBackup = () => {
     const data = {
       profile: store.userProfile,
@@ -204,10 +220,15 @@ export function SettingsScreen() {
     const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: 'application/json',
     });
+    const fileName = `forgeflow-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    if (isNativeApp) {
+      void saveInApp(blob, fileName);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `forgeflow-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.download = fileName;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast({
@@ -221,10 +242,15 @@ export function SettingsScreen() {
     const blob = new Blob([workoutsToCsv(store.history)], {
       type: 'text/csv;charset=utf-8',
     });
+    const fileName = `forgeflow-treinos-${new Date().toISOString().slice(0, 10)}.csv`;
+    if (isNativeApp) {
+      void saveInApp(blob, fileName);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `forgeflow-treinos-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = fileName;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast({
@@ -641,7 +667,68 @@ function NotificationsSheet({
         ))}
       </ul>
       {notificationPrefs.restTimerAlerts && <RestAlertSettings />}
+      <KeepAwakeRow />
     </Sheet>
+  );
+}
+
+/** The screen on during workouts (per device). */
+function KeepAwakeRow() {
+  const keepAwake = useKeepAwake();
+  return (
+    <div className="mt-2 flex items-center gap-4 border-t border-line py-3.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-body">Tela ligada no treino</p>
+        <p className="text-footnote text-ink-2">
+          A tela não apaga enquanto um treino está em andamento
+        </p>
+      </div>
+      <Switch
+        label="Tela ligada no treino"
+        checked={keepAwake}
+        onChange={setKeepAwake}
+      />
+    </div>
+  );
+}
+
+/**
+ * Android 12+ keeps alarms loose unless "Alarmes e lembretes" is allowed:
+ * the rest alarm could arrive a little late with the screen off.
+ */
+function ExactAlarmRow() {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void exactAlarmsAllowed()
+      .then((value) => alive && setAllowed(value))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (allowed !== false) return null;
+  return (
+    <div className="flex items-center gap-4">
+      <div className="min-w-0 flex-1">
+        <p className="text-body">Alarme no segundo certo</p>
+        <p className="text-footnote text-ink-2">
+          Permita “Alarmes e lembretes” para o fim do descanso não atrasar com a
+          tela apagada
+        </p>
+      </div>
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() =>
+          void openExactAlarmSettings()
+            .then(setAllowed)
+            .catch(() => undefined)
+        }
+      >
+        Permitir
+      </Button>
+    </div>
   );
 }
 
@@ -706,6 +793,7 @@ function RestAlertSettings() {
           }}
         />
       </div>
+      {isNativeApp && <ExactAlarmRow />}
     </section>
   );
 }

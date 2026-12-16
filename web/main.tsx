@@ -8,6 +8,7 @@ import { keepAliveSupabase } from './supabase';
 import { captureInvite } from './features/invite';
 import { watchInstallPrompt } from './lib/install';
 import { captureDeepLink } from './features/deepLink';
+import { isNativeApp } from './lib/native';
 
 captureInvite();
 watchInstallPrompt();
@@ -15,6 +16,12 @@ captureDeepLink();
 applyTheme(readThemePreference());
 registerServiceWorker();
 void keepAliveSupabase();
+
+// Inside the Android app: splash, system bars, rest alarm, sign-in return.
+if (isNativeApp)
+  void import('./features/nativeShell').then((shell) =>
+    shell.initNativeShell(),
+  );
 
 const rootElement = document.getElementById('root');
 if (rootElement) {

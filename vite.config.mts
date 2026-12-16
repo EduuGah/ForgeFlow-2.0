@@ -8,7 +8,10 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 3000,
+    // The Android projects hold copies of the build: not part of the site.
+    watch: { ignored: ['**/native/**', '**/android/**'] },
   },
+  optimizeDeps: { entries: ['index.html'] },
   preview: {
     host: '0.0.0.0',
     port: 3000,

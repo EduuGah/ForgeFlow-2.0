@@ -1,3 +1,5 @@
+import { isNativeApp, nativeHaptic } from './native';
+
 type Pattern = 'tap' | 'success' | 'warning' | 'celebrate';
 
 const PATTERNS: Record<Pattern, number | number[]> = {
@@ -9,6 +11,10 @@ const PATTERNS: Record<Pattern, number | number[]> = {
 
 /** Short vibration where supported (Android browsers); silently ignored elsewhere. */
 export function haptic(pattern: Pattern = 'tap'): void {
+  if (isNativeApp) {
+    nativeHaptic(pattern);
+    return;
+  }
   try {
     if (
       typeof navigator !== 'undefined' &&

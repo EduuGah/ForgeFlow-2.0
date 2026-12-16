@@ -1,5 +1,9 @@
 # 11 — Publicar na Google Play (APK/AAB)
 
+> **Recomendado agora:** o app Android com Capacitor (`Docs/12-App-Android.md`),
+> que tem alarme do descanso com a tela bloqueada, vibração e lembretes
+> nativos. O caminho abaixo (TWA) continua válido se quiser só o site na loja.
+
 O ForgeFlow vira app Android "embrulhando" o próprio site num **TWA**
 (Trusted Web Activity): o app da loja abre o site em tela cheia, sem barra do
 navegador, com ícone, notificações e atalhos. Atualizou o site, o app

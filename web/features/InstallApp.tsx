@@ -9,6 +9,7 @@ import {
   subscribeInstall,
 } from '../lib/install';
 import { haptic } from '../lib/haptics';
+import { isNativeApp } from '../lib/native';
 import { Button, IconButton } from '../ui/Button';
 import { Sheet, useToast } from '../ui/Overlay';
 
@@ -92,7 +93,8 @@ export function InstallBanner() {
       return false;
     }
   });
-  if (installed || dismissed || !(isPhone() || canPrompt)) return null;
+  if (isNativeApp || installed || dismissed || !(isPhone() || canPrompt))
+    return null;
 
   const dismiss = () => {
     setDismissed(true);

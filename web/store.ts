@@ -1217,6 +1217,11 @@ export const actions = {
     setState({ loginError: null }, { persist: false });
   },
 
+  /** A sign-in that failed away from the page (the app's system browser). */
+  reportLoginError: (error: unknown) => {
+    setState({ loginError: error }, { persist: false });
+  },
+
   retrySync: () => {
     if (state.currentUser) void syncFromSupabase(state.currentUser);
   },

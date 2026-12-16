@@ -3,6 +3,7 @@ import {
   formatNumber,
   formatWeight,
 } from '../lib/format';
+import { isNativeApp, nativeShareText, publicOrigin } from '../lib/native';
 import { shareDate, workoutShareText } from '../lib/shareText';
 import { shareStory, type StoryContent } from '../lib/storyImage';
 import type { CompletedWorkout } from '../lib/types';
@@ -14,7 +15,14 @@ import type { CompletedWorkout } from '../lib/types';
 export async function shareText(
   text: string,
 ): Promise<'shared' | 'copied' | 'failed'> {
-  if (navigator.share) {
+  if (isNativeApp) {
+    try {
+      await nativeShareText(text);
+      return 'shared';
+    } catch {
+      // Falls back to the clipboard below.
+    }
+  } else if (navigator.share) {
     try {
       await navigator.share({ text });
       return 'shared';
@@ -32,7 +40,7 @@ export async function shareText(
 }
 
 export function shareWorkout(workout: CompletedWorkout) {
-  return shareText(workoutShareText(workout, window.location.origin));
+  return shareText(workoutShareText(workout, publicOrigin()));
 }
 
 /** The workout as a stories picture: numbers and each exercise's best set. */

@@ -7,6 +7,7 @@ import {
   type NotifyPermission,
 } from '../lib/notify';
 import { detectBrowser, isInstalled } from '../lib/install';
+import { isNativeApp } from '../lib/native';
 import { Button } from '../ui/Button';
 import { InlineNotice } from '../ui/Feedback';
 import { useToast } from '../ui/Overlay';
@@ -25,6 +26,14 @@ export function PushSetup({ className }: { className?: string }) {
   const [busy, setBusy] = useState(false);
   const iosBrowser =
     detectBrowser(navigator.userAgent) === 'ios' && !isInstalled();
+
+  if (isNativeApp)
+    return (
+      <InlineNotice tone="info" className={className}>
+        No app, o lembrete de treino e o fim do descanso chegam como notificação
+        do celular. Avisos de amigos aparecem com o app aberto.
+      </InlineNotice>
+    );
 
   if (permission === 'granted') return null;
 

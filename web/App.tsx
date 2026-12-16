@@ -57,6 +57,7 @@ import { notify } from './features/notificationFeed';
 import { refreshPushRegistration } from './features/pushRegistration';
 import { refreshWorkoutNotification } from './features/workoutNotification';
 import { useLiveWorkoutPublisher } from './features/liveWorkouts';
+import { DeviceWatcher } from './features/DeviceWatcher';
 import { syncPlan } from './features/trainingPlan';
 import { useDuoWatcher } from './features/duoSession';
 import { describeRecord } from './lib/training';
@@ -216,6 +217,7 @@ function MainShell() {
       <WorkoutNotifier />
       <LivePublisher />
       <DuoWatcher />
+      <DeviceWatcher />
     </div>
   );
 }

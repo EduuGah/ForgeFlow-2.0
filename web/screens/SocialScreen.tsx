@@ -22,6 +22,7 @@ import {
 } from '../lib/friends';
 import { haptic } from '../lib/haptics';
 import { useNavigation } from '../navigation/Navigator';
+import { isNativeApp, nativeShareText, publicOrigin } from '../lib/native';
 import {
   SocialError,
   fetchFriendWorkouts,
@@ -309,9 +310,18 @@ function RelationAction({
 }
 
 async function shareInvite(username: string): Promise<'shared' | 'copied'> {
-  const link = inviteLink(window.location.origin, username);
-  const text = `Bora treinar junto no ForgeFlow? Me adiciona como amigo: ${link}`;
-  if (navigator.share) {
+  const origin = publicOrigin();
+  const text = origin
+    ? `Bora treinar junto no ForgeFlow? Me adiciona como amigo: ${inviteLink(origin, username)}`
+    : `Bora treinar junto no ForgeFlow? Me adiciona como amigo: @${username}`;
+  if (isNativeApp) {
+    try {
+      await nativeShareText(text, 'ForgeFlow');
+      return 'shared';
+    } catch {
+      // Falls back to the clipboard below.
+    }
+  } else if (navigator.share) {
     try {
       await navigator.share({ title: 'ForgeFlow', text });
       return 'shared';

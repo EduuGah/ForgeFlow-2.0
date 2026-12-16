@@ -6,3 +6,5 @@ coverage
 package-lock.json
 Docs
 PROJECT-MANIFEST.json
+native
+android

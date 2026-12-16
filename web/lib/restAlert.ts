@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isNativeApp, nativeVibrate } from './native';
 
 /*
  * How the end of a rest sounds and feels on this device: a sound made with
@@ -182,6 +183,10 @@ export function vibrateRestEnd(
   vibration: RestVibration = getRestAlertPrefs().vibration,
 ) {
   if (vibration === 'off') return;
+  if (isNativeApp) {
+    nativeVibrate(VIBRATIONS[vibration]);
+    return;
+  }
   try {
     navigator.vibrate?.(VIBRATIONS[vibration]);
   } catch {

@@ -1,4 +1,5 @@
 import { MEDIA_FOLDERS } from '../data/exerciseMedia';
+import { isNativeApp } from './native';
 
 /* Same cache the service worker (public/sw.js) reads from. */
 const CACHE = 'forgeflow-exercise-photos-v1';
@@ -58,7 +59,9 @@ export async function downloadOfflinePhotos(
 
 /** Registers public/sw.js in production builds (dev serves files directly). */
 export function registerServiceWorker() {
-  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  // The Android app already carries every file (and photo) inside it.
+  if (!import.meta.env.PROD || isNativeApp || !('serviceWorker' in navigator))
+    return;
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {
       // Without the worker, photos still load online.

@@ -1,3 +1,5 @@
+import { isNativeApp, nativeShareFile } from './native';
+
 /*
  * A 1080 × 1920 picture for Instagram/WhatsApp stories: a title, four big
  * numbers and, for a workout, its exercises. Drawn on a canvas, so it needs
@@ -174,6 +176,14 @@ export async function shareStory(
     canvas.toBlob(resolve, 'image/png'),
   );
   if (!blob) return 'failed';
+  if (isNativeApp) {
+    try {
+      await nativeShareFile(blob, fileName);
+      return 'shared';
+    } catch {
+      return 'failed';
+    }
+  }
   const file = new File([blob], fileName, { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] })) {
     try {

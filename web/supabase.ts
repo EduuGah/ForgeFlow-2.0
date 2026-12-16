@@ -3,6 +3,7 @@ import {
   type SupabaseClient,
   type User as SupabaseAuthUser,
 } from '@supabase/supabase-js';
+import { AUTH_CALLBACK, isNativeApp, openSignInPage } from './lib/native';
 
 const supabaseUrl =
   import.meta.env.VITE_SUPABASE_URL ||
@@ -20,7 +21,10 @@ export const supabase: SupabaseClient = createClient(
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: true,
+      // The app gets the sign-in back as a link (handleAuthCallback), with a
+      // code to exchange: the browser that signed in is not the app's page.
+      detectSessionInUrl: !isNativeApp,
+      ...(isNativeApp ? { flowType: 'pkce' as const } : {}),
     },
   },
 );
@@ -110,6 +114,15 @@ export function describeLoginError(error: unknown): {
 }
 
 export async function loginWithGoogle(): Promise<void> {
+  if (isNativeApp) {
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: AUTH_CALLBACK, skipBrowserRedirect: true },
+    });
+    if (error) throw error;
+    if (data.url) await openSignInPage(data.url);
+    return;
+  }
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
     options: {
@@ -118,6 +131,23 @@ export async function loginWithGoogle(): Promise<void> {
     },
   });
   if (error) throw error;
+}
+
+/**
+ * The app opened from the sign-in link (app.forgeflow://auth-callback):
+ * trades its code for the session. False when the link is not sign-in's.
+ */
+export async function handleAuthCallback(link: string): Promise<boolean> {
+  if (!link.startsWith(AUTH_CALLBACK)) return false;
+  const url = new URL(link);
+  const params = new URLSearchParams(url.search || url.hash.replace(/^#/, '?'));
+  const failure = params.get('error_description') ?? params.get('error');
+  if (failure) throw new Error(failure);
+  const code = params.get('code');
+  if (!code) return true;
+  const { error } = await supabase.auth.exchangeCodeForSession(code);
+  if (error) throw error;
+  return true;
 }
 
 export async function logoutSupabase(): Promise<void> {

@@ -13,6 +13,7 @@ import {
   type PeriodSummary,
   type SummaryPeriod,
 } from '../lib/summaries';
+import { publicOrigin } from '../lib/native';
 import { shareStory, type StoryContent } from '../lib/storyImage';
 import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/Form';
@@ -190,9 +191,7 @@ export function SummarySheet({
         open={sharing}
         onClose={() => setSharing(false)}
         title="Compartilhar resumo"
-        text={() =>
-          shareText(summaryShareText(summary, window.location.origin))
-        }
+        text={() => shareText(summaryShareText(summary, publicOrigin()))}
         image={() =>
           shareStory(summaryStory(summary), `forgeflow-resumo-${period}.png`)
         }
