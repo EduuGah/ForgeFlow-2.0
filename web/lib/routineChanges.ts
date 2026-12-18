@@ -1,3 +1,4 @@
+import { dropPlanKey, dropPlanLabel, dropPlanOf, isDrop } from './dropSets';
 import { hasResult, isCardio } from './training';
 import type {
   ActiveWorkoutState,
@@ -25,7 +26,10 @@ export function routineFromSession(
     const warmupSets = exercise.sets.filter(
       (set) => set.setType === 'warmup',
     ).length;
-    const working = exercise.sets.filter((set) => set.setType !== 'warmup');
+    const working = exercise.sets.filter(
+      (set) => set.setType !== 'warmup' && !isDrop(set),
+    );
+    const dropSet = dropPlanOf(exercise.sets);
     // The first set actually done says more than one left empty.
     const first =
       working.find((set) => set.completed && hasResult(set)) ?? working[0];
@@ -58,6 +62,7 @@ export function routineFromSession(
         (first?.repetitions || 10),
       ...(repsMax ? { targetRepsMax: repsMax } : {}),
       ...(weight ? { targetWeightKg: weight } : {}),
+      ...(dropSet ? { dropSet } : {}),
       restSeconds: rest,
     };
   });
@@ -107,6 +112,12 @@ export function describeRoutineChanges(
     if (oldWarmups !== newWarmups)
       changes.push(
         `${item.exerciseName}: ${oldWarmups} → ${plural(newWarmups, 'aquecimento', 'aquecimentos')}`,
+      );
+    if (dropPlanKey(old.dropSet) !== dropPlanKey(item.dropSet))
+      changes.push(
+        item.dropSet
+          ? `${item.exerciseName}: drop set (${dropPlanLabel(item.dropSet).toLowerCase()})`
+          : `${item.exerciseName}: sem drop set`,
       );
   }
 

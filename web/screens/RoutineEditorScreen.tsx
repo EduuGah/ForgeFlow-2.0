@@ -11,6 +11,7 @@ import { actions, findExercise, useAppStore } from '../store';
 import type { TemplateExercise } from '../lib/types';
 import { formatRepRange, formatRestLabel } from '../lib/format';
 import { isCardio } from '../lib/training';
+import { dropPlanChoices, dropPlanKey } from '../lib/dropSets';
 import { folderLabel, sortFolders } from '../lib/folders';
 import { useNavigation } from '../navigation/Navigator';
 import { ExercisePicker } from '../features/ExercisePicker';
@@ -320,7 +321,7 @@ function setsLabel(item: TemplateExercise): string {
   if (item.targetMinutes)
     return `${item.targetSets > 1 ? `${item.targetSets} × ` : ''}${item.targetMinutes} min`;
   const warmups = item.warmupSets ?? 0;
-  return `${warmups > 0 ? `${warmups}A + ` : ''}${item.targetSets} × ${formatRepRange(item.targetReps, item.targetRepsMax)}`;
+  return `${warmups > 0 ? `${warmups}A + ` : ''}${item.targetSets} × ${formatRepRange(item.targetReps, item.targetRepsMax)}${item.dropSet ? ' + drop' : ''}`;
 }
 
 function RoutineExerciseCard({
@@ -477,6 +478,23 @@ function RoutineExerciseCard({
             max={2000}
             value={item.targetWeightKg ?? 0}
             onValueChange={(targetWeightKg) => onChange({ targetWeightKg })}
+          />
+          <SelectField
+            label="Drop set"
+            containerClassName="col-span-2"
+            value={dropPlanKey(item.dropSet)}
+            onChange={(key) =>
+              onChange({
+                dropSet:
+                  dropPlanChoices(item.dropSet).find(
+                    (choice) => choice.key === key,
+                  )?.plan ?? undefined,
+              })
+            }
+            options={dropPlanChoices(item.dropSet).map((choice) => ({
+              value: choice.key,
+              label: choice.label,
+            }))}
           />
           <SelectField
             label="Descanso"

@@ -1,5 +1,11 @@
 import { addDays, startOfWeek } from './dates';
-import { hasCardioResult, hasResult, isCardio, muscleLabel } from './training';
+import {
+  countSets,
+  hasCardioResult,
+  hasResult,
+  isCardio,
+  muscleLabel,
+} from './training';
 import type {
   ActiveWorkoutState,
   CompletedSet,
@@ -230,9 +236,11 @@ export function weeklySets({
         secondary: known?.secondary ?? [],
       };
       const working = exercise.sets
-        ? exercise.sets.filter(
-            (set) => set.type === 'working' && hasResult(set),
-          ).length
+        ? countSets(
+            exercise.sets.filter(
+              (set) => set.type === 'working' && hasResult(set),
+            ),
+          )
         : exercise.setsCount;
       seconds += cardioSeconds(exercise.sets);
       add(muscles, working);
@@ -252,7 +260,7 @@ export function weeklySets({
         primary: exercise.primaryMuscleGroup,
         secondary: musclesOf(exercise.exerciseId)?.secondary ?? [],
       },
-      doneSets.length,
+      countSets(doneSets),
     );
   }
 

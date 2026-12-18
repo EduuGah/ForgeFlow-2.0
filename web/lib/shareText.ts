@@ -1,3 +1,4 @@
+import { isDrop } from './dropSets';
 import type { CompletedSet, CompletedWorkout } from './types';
 
 /*
@@ -89,9 +90,19 @@ export function workoutShareText(
     ...workout.exercises.map((exercise) => {
       const lines = [exercise.exerciseName];
       if (exercise.sets && exercise.sets.length > 0) {
-        exercise.sets.forEach((set, index) =>
-          lines.push(`Série ${index + 1}: ${shareSetText(set)}`),
-        );
+        // Drops go by the set they belong to ("Drop 1"); the rest in order.
+        let drops = 0;
+        let number = 0;
+        for (const set of exercise.sets) {
+          if (isDrop(set) && number > 0) {
+            drops += 1;
+            lines.push(`Drop ${drops}: ${shareSetText(set)}`);
+            continue;
+          }
+          drops = 0;
+          number += 1;
+          lines.push(`Série ${number}: ${shareSetText(set)}`);
+        }
       } else {
         // Workouts recorded before per-set history: only the summary exists.
         lines.push(

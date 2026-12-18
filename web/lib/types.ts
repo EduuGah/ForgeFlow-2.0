@@ -1,5 +1,14 @@
 export type SetType = 'working' | 'warmup';
 
+/** Set markers: from imports (Hevy/Strong "F" and "D" sets) and drop sets. */
+export type SetTag = 'failure' | 'dropset';
+
+/** Drops (less load, no rest) after the last working set, or after each. */
+export interface DropSetPlan {
+  drops: number;
+  on: 'last' | 'all';
+}
+
 export interface SetEntry {
   id: string;
   setNumber: number;
@@ -8,6 +17,8 @@ export interface SetEntry {
   repetitions: number;
   completed: boolean;
   notes?: string;
+  /** 'dropset': a drop of the set above it (see lib/dropSets.ts). */
+  tag?: SetTag;
   /** Cardio: time and distance take the place of load × reps. */
   durationSeconds?: number;
   distanceKm?: number;
@@ -44,10 +55,12 @@ export interface ActiveWorkoutState {
   notes?: string;
   /** Started during a deload week (half the sets). */
   deload?: boolean;
+  /**
+   * The same workout as a training partner's: the session it is shared in
+   * and the partner's exercises seen last time (missing before the first).
+   */
+  duo?: { sessionId: number; seen?: string[] };
 }
-
-/** Extra set markers kept from imports (Hevy/Strong "F" and "D" sets). */
-export type SetTag = 'failure' | 'dropset';
 
 export interface CompletedSet {
   type: SetType;
@@ -116,6 +129,8 @@ export interface TemplateExercise {
   targetWeightKg?: number;
   /** Cardio: minutes per set (reps and load do not apply). */
   targetMinutes?: number;
+  /** Drops after the last working set or after each; missing = none. */
+  dropSet?: DropSetPlan;
   restSeconds: number;
 }
 

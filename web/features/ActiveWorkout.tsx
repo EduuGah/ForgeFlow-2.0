@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ChevronsDown,
   Dumbbell,
   Flag,
   Flame,
@@ -42,6 +43,7 @@ import {
   alignPreviousSets,
   beatsRecord,
   bestRecordValues,
+  cardioFields,
   countPendingSets,
   hasCardioResult,
   hasResult,
@@ -49,6 +51,8 @@ import {
   cachedPreviousSets,
   recordsBySet,
   setLabels,
+  setNames,
+  setProgress,
   setRecordValue,
   summarizeActiveWorkout,
   type RecordBests,
@@ -84,8 +88,17 @@ import { ExercisePicker } from './ExercisePicker';
 import { RestTimerBar } from './RestTimer';
 import { HoldTimerSheet, PlateCalculatorSheet } from './WorkoutTools';
 import { MuscleMapCard, activeMuscleWork } from './MuscleMap';
-import { DuoInviteBanner, DuoInviteSheet, DuoPanel } from './Duo';
+import { DuoInviteBanner, DuoInviteSheet, DuoPanel, DuoSets } from './Duo';
 import { isTimedExercise } from '../lib/plates';
+import {
+  MAX_DROPS,
+  chainEnd,
+  dropPlanChoices,
+  dropPlanKey,
+  dropPlanLabel,
+  dropPlanOf,
+  isDrop,
+} from '../lib/dropSets';
 import { ExerciseDetailView } from '../screens/ExerciseDetailScreen';
 import { SwipeToDelete, usePullDown } from '../ui/Swipe';
 import { DragHandle, SortableList, type DragHandleProps } from '../ui/Sortable';
@@ -419,7 +432,7 @@ export function ActiveWorkoutScreen({
           {
             label: 'Treinar junto',
             description:
-              'Acompanhe um amigo ao vivo (ou teste com um parceiro simulado)',
+              'Seu amigo recebe este mesmo treino e cada um marca as suas séries',
             icon: Users,
             onSelect: () => setDuoOpen(true),
           },
@@ -628,6 +641,7 @@ function ExerciseBlock({
   const [noteOpen, setNoteOpen] = useState(false);
   const [platesOpen, setPlatesOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
+  const [dropOpen, setDropOpen] = useState(false);
   const [collapsedChoice, setCollapsedChoice] = useState<boolean | null>(null);
   const toast = useToast();
   const otherGym = Boolean(exercise.otherEquipment);
@@ -641,6 +655,9 @@ function ExerciseBlock({
       : exercise.sets.findIndex((set) => !set.completed),
   );
   const labels = setLabels(exercise.sets);
+  const names = setNames(exercise.sets);
+  const dropPlan = cardio ? null : dropPlanOf(exercise.sets);
+  const progress = setProgress(exercise.sets);
   const previousBySet = alignPreviousSets(exercise.sets, previous);
   const rest = exercise.restSeconds ?? 90;
   const doneCount = exercise.sets.filter((set) => set.completed).length;
@@ -662,11 +679,15 @@ function ExerciseBlock({
     // Another gym's machine: its loads never make a record here.
     !otherGym && beatsRecord(bests, type, value);
   const setRecords = recordsBySet(recordInputs, beats);
-  const recordsIfCompleted = (setIndex: number) =>
+  const recordsIfCompleted = (setIndex: number, done: SetEntry) =>
     recordsBySet(
       recordInputs.map((input, i) =>
         i === setIndex
-          ? { ...input, counts: exercise.sets[i].setType === 'working' }
+          ? {
+              counts: done.setType === 'working',
+              weightKg: done.weightKg,
+              repetitions: done.repetitions,
+            }
           : input,
       ),
       beats,
@@ -696,6 +717,18 @@ function ExerciseBlock({
               setCollapsedChoice(false);
               actions.addSetToActiveExercise(index, 'warmup');
             },
+          },
+        ]
+      : []),
+    ...(!cardio
+      ? [
+          {
+            label: 'Drop set',
+            description: dropPlan
+              ? dropPlanLabel(dropPlan)
+              : 'Baixar a carga e continuar sem descanso',
+            icon: ChevronsDown,
+            onSelect: () => setDropOpen(true),
           },
         ]
       : []),
@@ -807,7 +840,8 @@ function ExerciseBlock({
                     OUTRA ACADEMIA
                   </span>
                 )}
-                {doneCount}/{exercise.sets.length} séries
+                {progress.done}/{progress.total}{' '}
+                {progress.total === 1 ? 'série' : 'séries'}
                 {exercise.targetMinutes && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -857,6 +891,7 @@ function ExerciseBlock({
 
       {!collapsed && (
         <div className="px-3 pb-3">
+          <DuoSets exerciseId={exercise.exerciseId} />
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -885,6 +920,22 @@ function ExerciseBlock({
               >
                 <StickyNote size={14} aria-hidden="true" />
                 Nota
+              </button>
+            )}
+            {!cardio && (
+              <button
+                type="button"
+                onClick={() => setDropOpen(true)}
+                aria-label={`Drop set: ${dropPlanLabel(dropPlan)}`}
+                className={cx(
+                  'text-footnote inline-flex h-8 items-center gap-1.5 rounded-full px-3 font-semibold active:bg-overlay',
+                  dropPlan
+                    ? 'bg-danger-soft text-danger-ink'
+                    : 'bg-raised text-ink-2',
+                )}
+              >
+                <ChevronsDown size={14} aria-hidden="true" />
+                Drop set
               </button>
             )}
           </div>
@@ -934,15 +985,28 @@ function ExerciseBlock({
                 key={set.id}
                 set={set}
                 label={labels[setIndex]}
+                name={names[setIndex]}
+                drops={
+                  isDrop(set)
+                    ? 0
+                    : chainEnd(exercise.sets, setIndex) - setIndex - 1
+                }
                 previous={previousBySet[setIndex]}
                 exerciseIndex={index}
                 exerciseKey={exercise.key}
                 setIndex={setIndex}
                 exerciseName={exercise.exerciseName}
                 records={setRecords[setIndex]}
-                recordsIfCompleted={() => recordsIfCompleted(setIndex)}
+                recordsIfCompleted={(done) =>
+                  recordsIfCompleted(setIndex, done)
+                }
                 bests={bests}
-                canRemove={exercise.sets.length > 1}
+                canRemove={
+                  // A set leaves with its drops: something must remain.
+                  isDrop(set) ||
+                  exercise.sets.length >
+                    chainEnd(exercise.sets, setIndex) - setIndex
+                }
                 cardio={cardio}
               />
             ))}
@@ -1005,13 +1069,28 @@ function ExerciseBlock({
           onSelect: () => actions.setExerciseRest(index, seconds),
         }))}
       />
+      <ActionSheet
+        open={dropOpen}
+        onClose={() => setDropOpen(false)}
+        title="Drop set"
+        actions={dropPlanChoices(dropPlan).map((choice) => ({
+          label: choice.label,
+          icon: choice.key === dropPlanKey(dropPlan) ? Check : undefined,
+          tone: choice.key === dropPlanKey(dropPlan) ? 'brand' : 'default',
+          onSelect: () => {
+            setCollapsedChoice(false);
+            actions.setDropSetActiveExercise(index, choice.plan);
+            haptic('tap');
+          },
+        }))}
+      />
     </section>
   );
 }
 
 /** Compact copy of an exercise that follows the finger while dragged. */
 function ExercisePreview({ exercise }: { exercise: ActiveExerciseSession }) {
-  const done = exercise.sets.filter((set) => set.completed).length;
+  const { done, total } = setProgress(exercise.sets);
   return (
     <div className="flex items-center gap-3 rounded-lg bg-surface p-3">
       <ExerciseThumb
@@ -1023,7 +1102,7 @@ function ExercisePreview({ exercise }: { exercise: ActiveExerciseSession }) {
         {exercise.exerciseName}
       </p>
       <span className="text-footnote text-ink-2 tabular">
-        {done}/{exercise.sets.length} séries
+        {done}/{total} {total === 1 ? 'série' : 'séries'}
       </span>
     </div>
   );
@@ -1059,6 +1138,8 @@ function cardioTotal(sets: SetEntry[]): string {
 function SetRow({
   set,
   label,
+  name,
+  drops,
   previous,
   exerciseIndex,
   exerciseKey,
@@ -1071,7 +1152,12 @@ function SetRow({
   cardio,
 }: {
   set: SetEntry;
+  /** "A", "2" or "D1" (a drop). */
   label: string;
+  /** The same in words: "série 2", "drop 1 da série 2". */
+  name: string;
+  /** Drops right below this set. */
+  drops: number;
   previous: CompletedSet | null;
   exerciseIndex: number;
   exerciseKey: string | undefined;
@@ -1079,7 +1165,8 @@ function SetRow({
   exerciseName: string;
   /** Record types this set currently holds in the session. */
   records: PersonalRecordType[];
-  recordsIfCompleted: () => PersonalRecordType[];
+  /** Record types it would take, done with these values. */
+  recordsIfCompleted: (done: SetEntry) => PersonalRecordType[];
   bests: RecordBests | undefined;
   canRemove: boolean;
   /** Time and distance instead of load × reps. */
@@ -1091,15 +1178,42 @@ function SetRow({
   const repsRef = useRef<HTMLInputElement>(null);
   const minutesRef = useRef<HTMLInputElement>(null);
   const warmup = set.setType === 'warmup';
+  const drop = isDrop(set);
+  const of = `${drop ? 'do' : 'da'} ${name}`;
+  const title = name.charAt(0).toUpperCase() + name.slice(1);
   const update = (updates: Partial<SetEntry>) =>
     actions.updateSetActiveWorkout(exerciseIndex, setIndex, updates);
 
   const isRecord = set.completed && records.length > 0;
 
+  // 0 kg typed on purpose: bodyweight today, with load last time.
+  const [noLoad, setNoLoad] = useState(false);
+
   const toggle = (event: MouseEvent<HTMLButtonElement>) => {
+    // iOS keeps the field focused, and it would go on showing what was typed.
+    if (document.activeElement instanceof HTMLInputElement)
+      document.activeElement.blur();
     // A tap here lets the end of the rest play a sound later.
     primeRestSound();
-    if (cardio && !set.completed && !hasCardioResult(set)) {
+    // An empty field shows last time's number in grey: ticking takes it,
+    // instead of saving 0 kg.
+    const filled: Partial<SetEntry> =
+      set.completed || !previous
+        ? {}
+        : cardio
+          ? hasCardioResult(set)
+            ? {}
+            : cardioFields(previous)
+          : {
+              ...(set.weightKg <= 0 && !noLoad
+                ? { weightKg: previous.weightKg }
+                : {}),
+              ...(set.repetitions <= 0
+                ? { repetitions: previous.repetitions }
+                : {}),
+            };
+    const done: SetEntry = { ...set, ...filled };
+    if (cardio && !set.completed && !hasCardioResult(done)) {
       toast({
         tone: 'error',
         title: 'Informe o tempo',
@@ -1108,7 +1222,7 @@ function SetRow({
       minutesRef.current?.focus();
       return;
     }
-    if (!cardio && !set.completed && set.repetitions <= 0) {
+    if (!cardio && !set.completed && done.repetitions <= 0) {
       toast({
         tone: 'error',
         title: 'Informe as repetições',
@@ -1121,8 +1235,8 @@ function SetRow({
     // medal but no toast, or every new exercise would interrupt the session.
     const beaten = set.completed
       ? []
-      : recordsIfCompleted().filter((type) => bests?.[type] !== undefined);
-    const completedNow = update({ completed: !set.completed });
+      : recordsIfCompleted(done).filter((type) => bests?.[type] !== undefined);
+    const completedNow = update({ ...filled, completed: !set.completed });
     haptic(completedNow ? 'success' : 'tap');
     if (completedNow && beaten.length > 0) {
       const box = event.currentTarget.getBoundingClientRect();
@@ -1136,7 +1250,7 @@ function SetRow({
         description: beaten
           .map(
             (type) =>
-              `${RECORD_LABELS[type]}: ${formatWeight(setRecordValue(type, set))} kg`,
+              `${RECORD_LABELS[type]}: ${formatWeight(setRecordValue(type, done))} kg`,
           )
           .join(' · '),
       });
@@ -1156,7 +1270,9 @@ function SetRow({
     haptic('tap');
   };
   const previousText = !previous
-    ? '—'
+    ? drop
+      ? 'sem pausa'
+      : '—'
     : cardio
       ? cardioShort(previous)
       : `${formatWeight(previous.weightKg)}kg × ${previous.repetitions}`;
@@ -1168,16 +1284,20 @@ function SetRow({
 
   const removeSet = () => {
     if (!canRemove) return;
-    const removed = set;
-    actions.removeSetFromActiveExercise(exerciseIndex, setIndex);
+    const removed = actions.removeSetFromActiveExercise(
+      exerciseIndex,
+      setIndex,
+    );
     toast({
-      title: `Série ${label === 'A' ? 'de aquecimento' : label} apagada`,
+      title: drop
+        ? `${title} apagado`
+        : `${warmup ? 'Série de aquecimento' : title} apagada`,
       description: exerciseName,
       action: exerciseKey
         ? {
             label: 'Desfazer',
             onPress: () =>
-              actions.restoreSetToActiveExercise(
+              actions.restoreSetsToActiveExercise(
                 exerciseKey,
                 setIndex,
                 removed,
@@ -1190,7 +1310,7 @@ function SetRow({
   return (
     <SwipeToDelete
       role="listitem"
-      aria-label={`Série ${label === 'A' ? 'de aquecimento' : label}${set.completed ? ', concluída' : ''}`}
+      aria-label={`${warmup ? 'Série de aquecimento' : title}${set.completed ? `, ${drop ? 'concluído' : 'concluída'}` : ''}`}
       disabled={!canRemove}
       onDelete={removeSet}
       className="rounded-md"
@@ -1205,15 +1325,17 @@ function SetRow({
         <button
           type="button"
           onClick={() => setMenuOpen(true)}
-          aria-label={`Opções da série ${label}`}
+          aria-label={`Opções ${of}`}
           className={cx(
             'text-body grid h-10 place-items-center rounded-md font-bold',
             set.completed
               ? 'bg-transparent'
               : warmup
                 ? 'bg-warmup-soft'
-                : 'bg-raised',
-            warmup ? 'text-warmup' : 'text-ink',
+                : drop
+                  ? 'bg-danger-soft'
+                  : 'bg-raised',
+            warmup ? 'text-warmup' : drop ? 'text-danger-ink' : 'text-ink',
           )}
         >
           {label}
@@ -1248,7 +1370,7 @@ function SetRow({
           <>
             <NumericInput
               ref={minutesRef}
-              aria-label={`Minutos da série ${label}`}
+              aria-label={`Minutos ${of}`}
               value={Math.round((set.durationSeconds ?? 0) / 6) / 10}
               decimal
               max={600}
@@ -1264,7 +1386,7 @@ function SetRow({
               className={inputClass}
             />
             <NumericInput
-              aria-label={`Distância da série ${label} em km`}
+              aria-label={`Distância ${of} em km`}
               value={set.distanceKm ?? 0}
               decimal
               max={500}
@@ -1281,18 +1403,22 @@ function SetRow({
         ) : (
           <>
             <NumericInput
-              aria-label={`Carga da série ${label} em kg`}
+              aria-label={`Carga ${of} em kg`}
               value={set.weightKg}
               decimal
               max={2000}
-              zeroAsEmpty
+              // Grey is last time's number: never over a 0 that was meant.
+              zeroAsEmpty={!noLoad && !set.completed}
               placeholder={previous ? formatWeight(previous.weightKg) : '0'}
-              onValueChange={(weightKg) => update({ weightKg })}
+              onValueChange={(weightKg, empty) => {
+                setNoLoad(!empty && weightKg === 0);
+                update({ weightKg });
+              }}
               className={inputClass}
             />
             <NumericInput
               ref={repsRef}
-              aria-label={`Repetições da série ${label}`}
+              aria-label={`Repetições ${of}`}
               value={set.repetitions}
               max={999}
               zeroAsEmpty
@@ -1308,11 +1434,7 @@ function SetRow({
             type="button"
             role="checkbox"
             aria-checked={set.completed}
-            aria-label={
-              set.completed
-                ? `Desmarcar série ${label}`
-                : `Concluir série ${label}`
-            }
+            aria-label={`${set.completed ? 'Desmarcar' : 'Concluir'} ${name}`}
             onClick={toggle}
             className={cx(
               'pressable grid size-10 place-items-center rounded-md',
@@ -1333,22 +1455,52 @@ function SetRow({
         <ActionSheet
           open={menuOpen}
           onClose={() => setMenuOpen(false)}
-          title={`${exerciseName} · série ${label}`}
+          title={`${exerciseName} · ${name}`}
           actions={[
             ...(cardio
               ? []
               : [
-                  warmup
-                    ? {
-                        label: 'Marcar como série de trabalho',
-                        icon: Dumbbell,
-                        onSelect: () => update({ setType: 'working' }),
-                      }
-                    : {
-                        label: 'Marcar como aquecimento',
-                        icon: Flame,
-                        onSelect: () => update({ setType: 'warmup' }),
-                      },
+                  ...(!warmup && !drop && drops < MAX_DROPS
+                    ? [
+                        {
+                          label: drops > 0 ? 'Mais um drop' : 'Fazer drop set',
+                          description: 'Uns 20% a menos de carga, sem descanso',
+                          icon: ChevronsDown,
+                          onSelect: () =>
+                            actions.addDropToActiveExercise(
+                              exerciseIndex,
+                              setIndex,
+                            ),
+                        },
+                      ]
+                    : []),
+                  ...(warmup
+                    ? [
+                        {
+                          label: 'Marcar como série de trabalho',
+                          icon: Dumbbell,
+                          onSelect: () => update({ setType: 'working' }),
+                        },
+                      ]
+                    : []),
+                  ...(drop
+                    ? [
+                        {
+                          label: 'Contar como série normal',
+                          icon: Dumbbell,
+                          onSelect: () => update({ tag: undefined }),
+                        },
+                      ]
+                    : []),
+                  ...(!warmup && !drop && drops === 0
+                    ? [
+                        {
+                          label: 'Marcar como aquecimento',
+                          icon: Flame,
+                          onSelect: () => update({ setType: 'warmup' }),
+                        },
+                      ]
+                    : []),
                   {
                     label: 'Calculadora de anilhas',
                     icon: Calculator,
@@ -1358,7 +1510,11 @@ function SetRow({
             ...(canRemove
               ? [
                   {
-                    label: 'Remover série',
+                    label: drop
+                      ? 'Remover drop'
+                      : drops > 0
+                        ? 'Remover série e drops'
+                        : 'Remover série',
                     icon: Trash2,
                     tone: 'danger' as const,
                     onSelect: removeSet,

@@ -59,6 +59,7 @@ import { refreshWorkoutNotification } from './features/workoutNotification';
 import { useLiveWorkoutPublisher } from './features/liveWorkouts';
 import { DeviceWatcher } from './features/DeviceWatcher';
 import { syncPlan } from './features/trainingPlan';
+import { DuoInvitePrompt, useDuoSync } from './features/Duo';
 import { useDuoWatcher } from './features/duoSession';
 import { describeRecord } from './lib/training';
 import { clearInvite, peekInvite } from './features/invite';
@@ -313,10 +314,11 @@ function LivePublisher() {
   return null;
 }
 
-/** Treinar junto: invitations, the partner's live workout, the end. */
+/** Treinar junto: invitations, the same workout on both phones, the end. */
 function DuoWatcher() {
   useDuoWatcher();
-  return null;
+  useDuoSync();
+  return <DuoInvitePrompt />;
 }
 
 /** Records and goals of a finished workout also go to the bell. */

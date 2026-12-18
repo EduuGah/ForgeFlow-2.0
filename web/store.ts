@@ -35,6 +35,7 @@ import {
   hydrationDate,
   mealDate,
   previousSetsFor,
+  alignPreviousSets,
   cardioFields,
   isCardio,
   repairExerciseRefs,
@@ -42,6 +43,15 @@ import {
   sortByCompletedDesc,
 } from './lib/training';
 import { deloadSets } from './lib/trainingPlan';
+import { mergePartner, type DuoExercise, type DuoPlan } from './lib/duoPlan';
+import {
+  MAX_DROPS,
+  applyDropPlan,
+  chainEnd,
+  dropWeight,
+  followDrops,
+  isDrop,
+} from './lib/dropSets';
 import {
   DEFAULT_CARDIO_MINUTES,
   DEFAULT_WEEKLY_TARGETS,
@@ -69,6 +79,7 @@ import type {
   BodyMeasurement,
   CompletedExercise,
   CompletedWorkout,
+  DropSetPlan,
   GoalItem,
   Gym,
   HydrationLog,
@@ -78,6 +89,7 @@ import type {
   RestTimerState,
   RoutineFolder,
   SetEntry,
+  SetTag,
   SetType,
   SyncStatus,
   TemplateExercise,
@@ -1041,7 +1053,12 @@ function newSet(
   setType: SetType,
   weightKg: number,
   repetitions: number,
-  cardio: { durationSeconds?: number; distanceKm?: number } = {},
+  /** Cardio's time and distance, and whether it is a drop. */
+  extra: {
+    durationSeconds?: number;
+    distanceKm?: number;
+    tag?: SetTag;
+  } = {},
 ): SetEntry {
   return {
     id: uid('set'),
@@ -1050,7 +1067,98 @@ function newSet(
     weightKg,
     repetitions,
     completed: false,
-    ...cardioFields(cardio),
+    ...(isDrop(extra) ? { tag: 'dropset' as const } : {}),
+    ...cardioFields(extra),
+  };
+}
+
+const newDrop = (weightKg: number, repetitions: number) =>
+  newSet(0, 'working', weightKg, repetitions, { tag: 'dropset' });
+
+/** An exercise of a routine (own or a training partner's), ready to start. */
+function sessionFromTemplate(
+  item: TemplateExercise,
+  catalog: { primaryMuscleGroup: string; equipment: string | null } | undefined,
+  options: { deload?: boolean } = {},
+): ActiveExerciseSession {
+  const minutes = item.targetMinutes ?? 0;
+  const working = options.deload
+    ? deloadSets(item.targetSets)
+    : Math.max(1, item.targetSets);
+  const sets = [
+    // Warm-ups first, empty: their loads vary too much to suggest.
+    ...Array.from({ length: Math.max(0, item.warmupSets ?? 0) }, () =>
+      newSet(0, 'warmup', 0, 0),
+    ),
+    ...Array.from({ length: working }, () =>
+      newSet(
+        0,
+        'working',
+        item.targetWeightKg ?? 0,
+        minutes > 0 ? 0 : (item.targetReps ?? 0),
+        { durationSeconds: minutes * 60 },
+      ),
+    ),
+  ];
+  return {
+    key: uid('ex'),
+    exerciseId: item.exerciseId,
+    exerciseName: item.exerciseName,
+    primaryMuscleGroup: catalog?.primaryMuscleGroup ?? 'Geral',
+    equipment: catalog?.equipment ?? null,
+    restSeconds: item.restSeconds ?? DEFAULT_REST_SECONDS,
+    ...(minutes > 0
+      ? { targetMinutes: minutes }
+      : {
+          targetReps: {
+            min: item.targetReps,
+            ...(item.targetRepsMax ? { max: item.targetRepsMax } : {}),
+          },
+        }),
+    sets: renumber(
+      // An easier week has no drops.
+      item.dropSet && !options.deload && minutes === 0
+        ? applyDropPlan(sets, item.dropSet, newDrop)
+        : sets,
+    ),
+  };
+}
+
+/**
+ * A training partner's exercise on this phone: their sets and goals with
+ * this person's own loads, from the last time they did it.
+ */
+function sessionFromPartner(item: DuoExercise): ActiveExerciseSession {
+  const catalog = findExercise(item.exerciseId);
+  const name = catalog?.name ?? item.exerciseName;
+  const exercise = sessionFromTemplate(
+    { ...item, exerciseName: name },
+    catalog ?? item,
+  );
+  const previous = alignPreviousSets(
+    exercise.sets,
+    previousSetsFor(state.history, item.exerciseId, name),
+  );
+  let load = 0;
+  const sets = exercise.sets.map((set, i) => {
+    if (isDrop(set))
+      return { ...set, weightKg: previous[i]?.weightKg ?? set.weightKg };
+    if (set.setType === 'warmup')
+      return { ...set, weightKg: previous[i]?.weightKg ?? 0 };
+    // More sets than last time: the extra ones repeat the last load.
+    load = previous[i]?.weightKg ?? load;
+    return {
+      ...set,
+      weightKg: load,
+      repetitions: set.repetitions || (previous[i]?.repetitions ?? 0),
+    };
+  });
+  return {
+    ...exercise,
+    sets: sets.reduce(
+      (all, set, i) => (isDrop(set) ? all : followDrops(all, i, 0)),
+      sets,
+    ),
   };
 }
 
@@ -1233,44 +1341,8 @@ export const actions = {
   ): boolean => {
     const template = state.templates.find((t) => t.id === templateId);
     if (!template) return false;
-    const workingSets = (sets: number) =>
-      options.deload ? deloadSets(sets) : Math.max(1, sets);
-    const exercises: ActiveExerciseSession[] = template.exercises.map(
-      (item) => {
-        const catalog = findExercise(item.exerciseId);
-        const minutes = item.targetMinutes ?? 0;
-        return {
-          key: uid('ex'),
-          exerciseId: item.exerciseId,
-          exerciseName: item.exerciseName,
-          primaryMuscleGroup: catalog?.primaryMuscleGroup ?? 'Geral',
-          equipment: catalog?.equipment ?? null,
-          restSeconds: item.restSeconds ?? DEFAULT_REST_SECONDS,
-          ...(minutes > 0
-            ? { targetMinutes: minutes }
-            : {
-                targetReps: {
-                  min: item.targetReps,
-                  ...(item.targetRepsMax ? { max: item.targetRepsMax } : {}),
-                },
-              }),
-          sets: renumber([
-            // Warm-ups first, empty: their loads vary too much to suggest.
-            ...Array.from({ length: Math.max(0, item.warmupSets ?? 0) }, () =>
-              newSet(0, 'warmup', 0, 0),
-            ),
-            ...Array.from({ length: workingSets(item.targetSets) }, () =>
-              newSet(
-                0,
-                'working',
-                item.targetWeightKg ?? 0,
-                minutes > 0 ? 0 : (item.targetReps ?? 0),
-                { durationSeconds: minutes * 60 },
-              ),
-            ),
-          ]),
-        };
-      },
+    const exercises = template.exercises.map((item) =>
+      sessionFromTemplate(item, findExercise(item.exerciseId), options),
     );
     setState({
       activeWorkout: {
@@ -1284,6 +1356,59 @@ export const actions = {
       restTimer: IDLE_REST_TIMER,
     });
     return true;
+  },
+
+  /* Treinar junto */
+
+  /** Opens a training partner's workout here, with this person's loads. */
+  startSharedWorkout: (name: string, plan: DuoPlan, sessionId: number) => {
+    setState({
+      activeWorkout: {
+        id: uid('session'),
+        name,
+        startedAt: new Date().toISOString(),
+        exercises: plan.exercises.map(sessionFromPartner),
+        duo: {
+          sessionId,
+          seen: plan.exercises.map((item) => item.exerciseId),
+        },
+      },
+      restTimer: IDLE_REST_TIMER,
+    });
+  },
+
+  /** The workout in progress is the one shared in this duo session. */
+  shareActiveWorkout: (sessionId: number) => {
+    updateActive((workout) =>
+      workout.duo?.sessionId === sessionId
+        ? workout
+        : { ...workout, duo: { sessionId } },
+    );
+  },
+
+  /**
+   * Brings in what the partner added or took off since last time; null when
+   * nothing changed for this person.
+   */
+  followPartner: (
+    plan: DuoPlan,
+  ): { added: string[]; removed: string[] } | null => {
+    const active = state.activeWorkout;
+    if (!active?.duo || plan.sessionId !== active.duo.sessionId) return null;
+    const merged = mergePartner(
+      active.exercises,
+      active.duo.seen,
+      plan,
+      sessionFromPartner,
+    );
+    const changed = merged.added.length > 0 || merged.removed.length > 0;
+    if (changed || merged.seen.join() !== active.duo.seen?.join())
+      updateActive((workout) => ({
+        ...workout,
+        exercises: changed ? merged.exercises : workout.exercises,
+        duo: { sessionId: active.duo!.sessionId, seen: merged.seen },
+      }));
+    return changed ? { added: merged.added, removed: merged.removed } : null;
   },
 
   startEmptyWorkout: () => {
@@ -1334,12 +1459,8 @@ export const actions = {
   swapActiveExercise: (index: number, exercise: Exercise) => {
     const previous =
       previousSetsFor(state.history, exercise.id, exercise.name) ?? [];
-    const lastOf = {
-      warmup: previous.filter((set) => set.type === 'warmup'),
-      working: previous.filter((set) => set.type !== 'warmup'),
-    };
     updateExercise(index, (current) => {
-      const used = { warmup: 0, working: 0 };
+      const lastOf = alignPreviousSets(current.sets, previous);
       return {
         key: uid('ex'),
         exerciseId: exercise.id,
@@ -1352,14 +1473,14 @@ export const actions = {
         ...(current.targetMinutes
           ? { targetMinutes: current.targetMinutes }
           : {}),
-        sets: current.sets.map((set) => {
-          const last = lastOf[set.setType][used[set.setType]++];
+        sets: current.sets.map((set, i) => {
+          const last = lastOf[i];
           return newSet(
             set.setNumber,
             set.setType,
             last?.weightKg ?? 0,
             last?.repetitions ?? 0,
-            last,
+            { ...cardioFields(last ?? {}), tag: set.tag },
           );
         }),
       };
@@ -1415,9 +1536,11 @@ export const actions = {
     setType: SetType = 'working',
   ) => {
     updateExercise(exerciseIndex, (exercise) => {
+      // Like the last full set, never like the drop under it.
+      const full = exercise.sets.filter((set) => !isDrop(set));
       const last =
-        [...exercise.sets].reverse().find((set) => set.setType === setType) ??
-        exercise.sets.at(-1);
+        [...full].reverse().find((set) => set.setType === setType) ??
+        full.at(-1);
       const created = newSet(
         exercise.sets.length + 1,
         setType,
@@ -1438,26 +1561,70 @@ export const actions = {
     });
   },
 
-  removeSetFromActiveExercise: (exerciseIndex: number, setIndex: number) => {
+  /** One more drop under a set (at the end of its chain), about 20% lighter. */
+  addDropToActiveExercise: (exerciseIndex: number, setIndex: number) => {
+    const current = state.activeWorkout?.exercises[exerciseIndex]?.sets;
+    if (!current?.[setIndex]) return;
+    const end = chainEnd(current, setIndex);
+    if (end - setIndex > MAX_DROPS) return;
+    const above = current[end - 1];
+    // Decided after ticking the set: the rest it started gives way.
+    if (above.completed && state.restTimer.status !== 'idle')
+      setState({ restTimer: IDLE_REST_TIMER });
+    updateExercise(exerciseIndex, (exercise) => {
+      const sets = [...exercise.sets];
+      sets.splice(
+        end,
+        0,
+        newDrop(dropWeight(above.weightKg), above.repetitions),
+      );
+      return { ...exercise, sets: renumber(sets) };
+    });
+  },
+
+  /** Drop set on the last set or on each (null takes the open drops off). */
+  setDropSetActiveExercise: (
+    exerciseIndex: number,
+    plan: DropSetPlan | null,
+  ) => {
     updateExercise(exerciseIndex, (exercise) => ({
       ...exercise,
-      sets: renumber(exercise.sets.filter((_, i) => i !== setIndex)),
+      sets: renumber(applyDropPlan(exercise.sets, plan, newDrop)),
     }));
   },
 
-  /** Puts back a set removed by mistake (undo), found by exercise key. */
-  restoreSetToActiveExercise: (
+  /** Removes a set and the drops under it; returns them, for undo. */
+  removeSetFromActiveExercise: (
+    exerciseIndex: number,
+    setIndex: number,
+  ): SetEntry[] => {
+    const sets = state.activeWorkout?.exercises[exerciseIndex]?.sets;
+    if (!sets?.[setIndex]) return [];
+    const end = isDrop(sets[setIndex])
+      ? setIndex + 1
+      : chainEnd(sets, setIndex);
+    updateExercise(exerciseIndex, (exercise) => ({
+      ...exercise,
+      sets: renumber(exercise.sets.filter((_, i) => i < setIndex || i >= end)),
+    }));
+    return sets.slice(setIndex, end);
+  },
+
+  /** Puts back sets removed by mistake (undo), found by exercise key. */
+  restoreSetsToActiveExercise: (
     exerciseKey: string,
     setIndex: number,
-    set: SetEntry,
+    removed: SetEntry[],
   ) => {
     updateActive((workout) => ({
       ...workout,
       exercises: workout.exercises.map((exercise) => {
         if (exercise.key !== exerciseKey) return exercise;
-        if (exercise.sets.some((item) => item.id === set.id)) return exercise;
+        const missing = removed.filter(
+          (set) => !exercise.sets.some((item) => item.id === set.id),
+        );
         const sets = [...exercise.sets];
-        sets.splice(Math.min(setIndex, sets.length), 0, set);
+        sets.splice(Math.min(setIndex, sets.length), 0, ...missing);
         return { ...exercise, sets: renumber(sets) };
       }),
     }));
@@ -1474,15 +1641,24 @@ export const actions = {
     if (!exercise || !current) return false;
     const completedNow = !current.completed && updates.completed === true;
 
-    updateExercise(exerciseIndex, (ex) => ({
-      ...ex,
-      sets: ex.sets.map((set, i) =>
+    updateExercise(exerciseIndex, (ex) => {
+      const sets = ex.sets.map((set, i) =>
         i === setIndex ? { ...set, ...updates } : set,
-      ),
-    }));
+      );
+      return {
+        ...ex,
+        sets:
+          updates.weightKg !== undefined
+            ? followDrops(sets, setIndex, current.weightKg)
+            : sets,
+      };
+    });
 
     const rest = exercise.restSeconds ?? DEFAULT_REST_SECONDS;
-    if (completedNow && rest > 0) {
+    // Straight to the drop: the rest starts when the chain ends.
+    const next = exercise.sets[setIndex + 1];
+    const dropNext = Boolean(next && isDrop(next) && !next.completed);
+    if (completedNow && rest > 0 && !dropNext) {
       setState({
         restTimer: startRest(rest, Date.now(), exercise.exerciseName),
       });

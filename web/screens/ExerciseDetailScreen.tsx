@@ -489,7 +489,9 @@ function SessionBlock({
   onOpen?: () => void;
 }) {
   const labels = session.sets
-    ? setLabels(session.sets.map((set) => ({ setType: set.type })))
+    ? setLabels(
+        session.sets.map((set) => ({ setType: set.type, tag: set.tag })),
+      )
     : [];
   const Header = onOpen ? 'button' : 'div';
   return (

@@ -7,6 +7,7 @@ import {
   type MuscleWork,
 } from '../lib/bodyMap';
 import { formatNumber } from '../lib/format';
+import { countSets } from '../lib/training';
 import type {
   ActiveExerciseSession,
   CompletedExercise,
@@ -40,9 +41,9 @@ export function activeMuscleWork(
   return exercises.map((exercise) => ({
     primary: primaryOf(exercise),
     secondary: secondaryOf(exercise.exerciseId),
-    sets: exercise.sets.filter(
-      (set) => set.completed && set.setType === 'working',
-    ).length,
+    sets: countSets(
+      exercise.sets.filter((set) => set.completed && set.setType === 'working'),
+    ),
   }));
 }
 

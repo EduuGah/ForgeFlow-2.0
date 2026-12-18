@@ -1,4 +1,5 @@
-import { hasCardioResult, isCardio } from './training';
+import { dropPlanOf } from './dropSets';
+import { countSets, hasCardioResult, isCardio } from './training';
 import type { CompletedWorkout, TemplateExercise } from './types';
 
 /*
@@ -26,6 +27,9 @@ export function workoutToRoutine(
       const warmups =
         exercise.sets?.filter((set) => set.type === 'warmup').length ?? 0;
       const cardio = exercise.sets?.filter(hasCardioResult) ?? [];
+      const dropSet = dropPlanOf(
+        working.map((set) => ({ setType: set.type, tag: set.tag })),
+      );
       if (isCardio(exercise.primaryMuscleGroup) || cardio.length > 0)
         return {
           exerciseId: exercise.exerciseId as string,
@@ -41,7 +45,8 @@ export function workoutToRoutine(
       return {
         exerciseId: exercise.exerciseId as string,
         exerciseName: exercise.exerciseName,
-        targetSets: Math.max(1, working.length || exercise.setsCount),
+        targetSets: Math.max(1, countSets(working) || exercise.setsCount),
+        ...(dropSet ? { dropSet } : {}),
         ...(warmups > 0 ? { warmupSets: warmups } : {}),
         targetReps: typicalReps(working.map((set) => set.repetitions)),
         restSeconds: 90,

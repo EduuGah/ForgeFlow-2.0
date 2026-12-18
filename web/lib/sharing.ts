@@ -1,4 +1,5 @@
 import type { Exercise } from '../../src/domain/training/entities';
+import { readDropPlan } from './dropSets';
 import type {
   RoutineFolder,
   TemplateExercise,
@@ -88,6 +89,7 @@ function toShared(
       ...(exercise.targetMinutes
         ? { targetMinutes: exercise.targetMinutes }
         : {}),
+      ...(exercise.dropSet ? { dropSet: exercise.dropSet } : {}),
       restSeconds: exercise.restSeconds,
     })),
   };
@@ -206,6 +208,7 @@ export function readSharePayload(raw: unknown): SharePayload | null {
           const targetReps = count(exercise.targetReps, 0, 100, 10);
           const repsMax = count(exercise.targetRepsMax, 0, 100, 0);
           const minutes = Math.round(count(exercise.targetMinutes, 0, 600, 0));
+          const dropSet = readDropPlan(exercise.dropSet);
           return {
             exerciseId: text(exercise.exerciseId, 100),
             exerciseName: text(exercise.exerciseName, SHARE_LIMITS.name),
@@ -215,6 +218,7 @@ export function readSharePayload(raw: unknown): SharePayload | null {
             ...(repsMax > targetReps ? { targetRepsMax: repsMax } : {}),
             ...(weight >= 0 ? { targetWeightKg: weight } : {}),
             ...(minutes > 0 ? { targetMinutes: minutes } : {}),
+            ...(dropSet ? { dropSet } : {}),
             restSeconds: count(exercise.restSeconds, 0, 900, 90),
           };
         })

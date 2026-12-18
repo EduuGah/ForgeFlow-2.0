@@ -10,7 +10,7 @@ import {
   setDuoStatus,
   type DuoSession,
 } from '../social';
-import { setLivePace } from './liveWorkouts';
+import { setLivePace, syncLiveWorkout } from './liveWorkouts';
 import { pushToFriend } from './pushRegistration';
 import { friendById, getFriendsState, useFriends } from './useFriends';
 
@@ -18,7 +18,8 @@ export { DEMO_PARTNER };
 
 /*
  * Treinar junto: two friends in a session see each other's workout as it
- * happens (the partner's live_workouts row, polled every few seconds).
+ * happens (the partner's live_workouts row, polled every few seconds). The
+ * guest gets the host's workout on their phone (see Duo.tsx, useDuoSync).
  * A simulated partner lets anyone try it without a second account.
  */
 
@@ -92,7 +93,13 @@ export async function refreshDuo(): Promise<void> {
 
 async function refreshPartner(): Promise<void> {
   if (view.demoStartedAt !== null) {
-    update({ partnerLive: demoLive(view.demoStartedAt, Date.now()) });
+    update({
+      partnerLive: demoLive(
+        view.demoStartedAt,
+        Date.now(),
+        getState().activeWorkout,
+      ),
+    });
     return;
   }
   const partner = partnerIdOf(view.session, me());
@@ -126,6 +133,9 @@ export const duoActions = {
         endedAt: null,
       },
     });
+    // The friend's phone opens this workout: send it as it is right now.
+    setLivePace(true);
+    syncLiveWorkout();
     pushToFriend({ type: 'duo', id });
   },
 
@@ -135,7 +145,7 @@ export const duoActions = {
     update({
       owner: me(),
       demoStartedAt: startedAt,
-      partnerLive: demoLive(startedAt, startedAt),
+      partnerLive: demoLive(startedAt, startedAt, getState().activeWorkout),
       session: {
         id: -1,
         hostId: self,
@@ -147,9 +157,13 @@ export const duoActions = {
     });
   },
 
-  async accept(): Promise<void> {
+  /** Accepts the invitation; returns the host's workout, if it started. */
+  async accept(): Promise<{
+    session: DuoSession;
+    live: LiveWorkout | null;
+  } | null> {
     const invite = view.invite;
-    if (!invite) return;
+    if (!invite) return null;
     await setDuoStatus(invite.id, 'active');
     update({
       invite: null,
@@ -157,7 +171,8 @@ export const duoActions = {
       session: { ...invite, status: 'active' },
     });
     pushToFriend({ type: 'duo', id: invite.id });
-    void refreshPartner();
+    await refreshPartner();
+    return { session: { ...invite, status: 'active' }, live: view.partnerLive };
   },
 
   async decline(): Promise<void> {
@@ -239,7 +254,7 @@ export function useDuoWatcher() {
       () => {
         if (document.visibilityState === 'visible') void refreshDuo();
       },
-      waiting || together ? 10_000 : 30_000,
+      waiting || together ? 8_000 : 20_000,
     );
     const onVisible = () => {
       if (document.visibilityState === 'visible') void refreshDuo();
@@ -252,12 +267,12 @@ export function useDuoWatcher() {
   }, [self, inCommunity, waiting, together]);
 
   useEffect(() => {
-    setLivePace(together);
+    setLivePace(together || waiting);
     if (!together) return;
     void refreshPartner();
     const timer = setInterval(() => void refreshPartner(), 5_000);
     return () => clearInterval(timer);
-  }, [together]);
+  }, [together, waiting]);
 
   // The workout ended (finished or discarded): so does the session.
   useEffect(() => {

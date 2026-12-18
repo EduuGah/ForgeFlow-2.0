@@ -194,9 +194,11 @@ describe('training now', () => {
       totalSets: 2,
       currentExercise: 'Leg press',
       detail: {
+        v: 2,
+        // `p` is the exercise itself, for a training partner (duoPlan.ts).
         e: [
-          { n: 'Agachamento', s: [[100, 5]], t: 1 },
-          { n: 'Leg press', s: [], t: 1 },
+          { n: 'Agachamento', s: [[100, 5]], t: 1, p: expect.any(String) },
+          { n: 'Leg press', s: [], t: 1, p: expect.any(String) },
         ],
       },
     });

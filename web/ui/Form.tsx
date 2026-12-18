@@ -200,7 +200,8 @@ interface NumericInputProps extends Omit<
   'value' | 'onChange' | 'type' | 'inputMode'
 > {
   value: number;
-  onValueChange: (value: number) => void;
+  /** `empty` tells an erased field from a zero typed on purpose. */
+  onValueChange: (value: number, empty: boolean) => void;
   decimal?: boolean;
   min?: number;
   max?: number;
@@ -245,12 +246,12 @@ export function NumericInput({
         const allowed = decimal ? /^\d*[.,]?\d{0,2}$/ : /^\d*$/;
         if (!allowed.test(text)) return;
         setDraft(text);
+        // Emptied counts right away: waiting for the blur could zero a value
+        // filled in meanwhile (iOS keeps the focus when a button is tapped).
         const parsed = parseNumeric(text, decimal);
-        if (parsed !== null) onValueChange(clamp(parsed));
+        onValueChange(clamp(parsed ?? 0), parsed === null);
       }}
       onBlur={(event) => {
-        if (draft !== null && parseNumeric(draft, decimal) === null)
-          onValueChange(clamp(0));
         setDraft(null);
         onBlur?.(event);
       }}

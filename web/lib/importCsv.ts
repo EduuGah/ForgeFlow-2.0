@@ -9,7 +9,7 @@ import {
   type SetTag,
   type SetType,
 } from './types';
-import { setVolume } from './training';
+import { countSets, setVolume } from './training';
 
 /*
  * Workout history import from CSV exports of other training apps.
@@ -1067,7 +1067,8 @@ export function planImport(
         0,
       );
       volume += exerciseVolume;
-      sets += counted.length;
+      const setsCount = countSets(counted);
+      sets += setsCount;
       reps += lifted.reduce((sum, set) => sum + set.repetitions, 0);
       for (const set of exercise.sets) {
         if (set.type === 'warmup') extras.warmups += 1;
@@ -1082,7 +1083,7 @@ export function planImport(
         exerciseId: match.exerciseId,
         exerciseName: match.exerciseName,
         primaryMuscleGroup: match.primaryMuscleGroup,
-        setsCount: counted.length,
+        setsCount,
         bestWeightKg: lifted.reduce(
           (best, set) => Math.max(best, set.weightKg),
           0,

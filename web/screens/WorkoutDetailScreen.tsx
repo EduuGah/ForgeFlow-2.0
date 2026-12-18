@@ -253,7 +253,12 @@ export function WorkoutDetailScreen({ workoutId }: { workoutId: string }) {
             const muscle =
               exercise.primaryMuscleGroup ?? catalog?.primaryMuscleGroup;
             const labels = exercise.sets
-              ? setLabels(exercise.sets.map((set) => ({ setType: set.type })))
+              ? setLabels(
+                  exercise.sets.map((set) => ({
+                    setType: set.type,
+                    tag: set.tag,
+                  })),
+                )
               : [];
             const setRecords = workoutSetRecords(workout, exercise);
             return (

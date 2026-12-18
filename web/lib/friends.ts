@@ -1,3 +1,11 @@
+import { isDrop } from './dropSets';
+import {
+  LIVE_EXERCISES,
+  LIVE_VERSION,
+  encodeExercise,
+  fitDetail,
+} from './duoPlan';
+import { setProgress } from './training';
 import type {
   ActiveWorkoutState,
   CompletedWorkout,
@@ -266,9 +274,27 @@ export interface LiveWorkout {
   updatedAt: string;
 }
 
+export type LiveSet = [kg: number, reps: number, drop?: 1];
+
 /** Compact on purpose (it rides along every update): name, done sets, total. */
 export interface LiveDetail {
-  e: { n: string; s: [kg: number, reps: number][]; t: number }[];
+  e: {
+    n: string;
+    /** Sets done; a third value marks a drop of the set before it. */
+    s: LiveSet[];
+    /** Sets to do (a set with its drops is one). */
+    t: number;
+    /** Sets done, when `s` only carries the latest ones. */
+    f?: number;
+    /** The exercise itself, for a partner to do the same (duoPlan.ts). */
+    p?: string;
+  }[];
+  /** Format; missing from app versions that did not send `p`. */
+  v?: number;
+  /** The duo session this workout is shared in. */
+  d?: number;
+  /** 1 when there are more exercises than travel. */
+  o?: 1;
 }
 
 /** Reads a detail from the server, keeping only well-formed parts. */
@@ -277,23 +303,35 @@ export function readLiveDetail(raw: unknown): LiveDetail | null {
   const list = (raw as { e?: unknown }).e;
   if (!Array.isArray(list)) return null;
   const e: LiveDetail['e'] = [];
-  for (const item of list.slice(0, 15)) {
+  const number = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value);
+  for (const item of list.slice(0, LIVE_EXERCISES)) {
     if (!item || typeof item !== 'object') continue;
-    const { n, s, t } = item as { n?: unknown; s?: unknown; t?: unknown };
+    const { n, s, t, f, p } = item as Record<string, unknown>;
     if (typeof n !== 'string') continue;
     const sets = Array.isArray(s)
       ? s
           .filter(
-            (set): set is [number, number] =>
-              Array.isArray(set) &&
-              typeof set[0] === 'number' &&
-              typeof set[1] === 'number',
+            (set): set is LiveSet =>
+              Array.isArray(set) && number(set[0]) && number(set[1]),
           )
           .slice(0, 20)
       : [];
-    e.push({ n: n.slice(0, 80), s: sets, t: typeof t === 'number' ? t : 0 });
+    e.push({
+      n: n.slice(0, 80),
+      s: sets,
+      t: number(t) ? t : 0,
+      ...(number(f) ? { f } : {}),
+      ...(typeof p === 'string' ? { p: p.slice(0, 200) } : {}),
+    });
   }
-  return { e };
+  const { v, d, o } = raw as Record<string, unknown>;
+  return {
+    e,
+    ...(number(v) ? { v } : {}),
+    ...(number(d) ? { d } : {}),
+    ...(o === 1 || list.length > LIVE_EXERCISES ? { o: 1 as const } : {}),
+  };
 }
 
 /** Quiet this long (app closed mid-workout), it no longer counts as now. */
@@ -315,29 +353,38 @@ export function liveSnapshot(
   LiveWorkout,
   'name' | 'startedAt' | 'doneSets' | 'totalSets' | 'currentExercise' | 'detail'
 > {
-  // Working sets only, like the workout screen's "5/12 séries".
-  const sets = workout.exercises
-    .flatMap((exercise) => exercise.sets)
-    .filter((set) => set.setType === 'working');
+  // Working sets only (a set with its drops is one), like the workout
+  // screen's "5/12 séries".
+  const sets = setProgress(
+    workout.exercises.flatMap((exercise) => exercise.sets),
+  );
   const current = workout.exercises.find((exercise) =>
     exercise.sets.some((set) => !set.completed),
   );
   return {
     name: workout.name.trim().slice(0, 80) || 'Treino',
     startedAt: workout.startedAt,
-    doneSets: Math.min(500, sets.filter((set) => set.completed).length),
-    totalSets: Math.min(500, sets.length),
+    doneSets: Math.min(500, sets.done),
+    totalSets: Math.min(500, sets.total),
     currentExercise: current ? current.exerciseName.slice(0, 80) : null,
-    detail: {
-      e: workout.exercises.slice(0, 15).map((exercise) => ({
+    detail: fitDetail({
+      v: LIVE_VERSION,
+      ...(workout.duo ? { d: workout.duo.sessionId } : {}),
+      ...(workout.exercises.length > LIVE_EXERCISES ? { o: 1 as const } : {}),
+      e: workout.exercises.slice(0, LIVE_EXERCISES).map((exercise) => ({
         n: exercise.exerciseName.slice(0, 60),
         s: exercise.sets
           .filter((set) => set.completed && set.setType === 'working')
           .slice(0, 20)
-          .map((set): [number, number] => [set.weightKg, set.repetitions]),
-        t: exercise.sets.filter((set) => set.setType === 'working').length,
+          .map((set): LiveSet =>
+            isDrop(set)
+              ? [set.weightKg, set.repetitions, 1]
+              : [set.weightKg, set.repetitions],
+          ),
+        t: setProgress(exercise.sets).total,
+        p: encodeExercise(exercise),
       })),
-    },
+    }),
   };
 }
 

@@ -7,6 +7,7 @@ import {
   startOfWeek,
   timestampFromLegacyId,
 } from './dates';
+import { isDrop } from './dropSets';
 import type {
   ActiveExerciseSession,
   ActiveWorkoutState,
@@ -19,6 +20,7 @@ import type {
   PersonalRecordItem,
   PersonalRecordType,
   SetEntry,
+  SetTag,
   WorkoutTemplateItem,
 } from './types';
 
@@ -132,13 +134,37 @@ export function estimateOneRepMax(
   return calculateEstimatedOneRepMax({ weightKg, repetitions });
 }
 
-/** Set labels: warm-ups show "A" (aquecimento), working sets are numbered 1..n. */
-export function setLabels(sets: Pick<SetEntry, 'setType'>[]): string[] {
+/**
+ * Set labels: warm-ups show "A" (aquecimento), working sets are numbered
+ * 1..n and the drops under a set D1, D2…
+ */
+export function setLabels(sets: Pick<SetEntry, 'setType' | 'tag'>[]): string[] {
   let working = 0;
+  let drops = 0;
   return sets.map((set) => {
+    if (isDrop(set)) {
+      drops += 1;
+      return `D${drops}`;
+    }
+    drops = 0;
     if (set.setType === 'warmup') return 'A';
     working += 1;
     return String(working);
+  });
+}
+
+/** The same sets in words: "série 2", "drop 1 da série 3". */
+export function setNames(sets: Pick<SetEntry, 'setType' | 'tag'>[]): string[] {
+  const labels = setLabels(sets);
+  let parent = '';
+  return labels.map((label, index) => {
+    if (!isDrop(sets[index])) {
+      parent = `série ${label}`;
+      return parent;
+    }
+    return parent
+      ? `drop ${label.slice(1)} da ${parent}`
+      : `drop ${label.slice(1)}`;
   });
 }
 
@@ -161,16 +187,34 @@ export function summarizeActiveWorkout(
   if (!active) return summary;
   for (const exercise of active.exercises) {
     for (const set of exercise.sets) {
-      // Warm-ups never count as done, so they stay out of the total too.
-      if (set.setType === 'working') summary.totalSets += 1;
+      // Warm-ups never count as done, so they stay out of the total too; a
+      // drop is part of the set above it.
+      if (set.setType === 'working' && !isDrop(set)) summary.totalSets += 1;
       if (isCountedSet(set)) {
-        summary.completedSets += 1;
+        if (!isDrop(set)) summary.completedSets += 1;
         summary.volumeKg += setVolume(set);
         summary.repetitions += set.repetitions;
       }
     }
   }
   return summary;
+}
+
+/** "2/4 séries" of an exercise in progress: warm-ups and drops stay out. */
+export function setProgress(
+  sets: Pick<SetEntry, 'setType' | 'tag' | 'completed'>[],
+): { done: number; total: number } {
+  const full = sets.filter((set) => set.setType === 'working' && !isDrop(set));
+  return {
+    done: full.filter((set) => set.completed).length,
+    total: full.length,
+  };
+}
+
+/** Working sets done: a set with its drops is one. */
+export function countSets(working: { tag?: SetTag }[]): number {
+  const sets = working.filter((set) => !isDrop(set)).length;
+  return sets || Math.min(1, working.length);
 }
 
 export function countPendingSets(active: ActiveWorkoutState | null): number {
@@ -204,15 +248,16 @@ export function buildCompletedWorkout(
       );
       const working = done.filter((set) => set.setType === 'working');
       const volume = working.reduce((sum, set) => sum + setVolume(set), 0);
+      const setsCount = countSets(working);
       totalVolumeKg += volume;
-      totalSets += working.length;
+      totalSets += setsCount;
       totalReps += working.reduce((sum, set) => sum + set.repetitions, 0);
 
       const completed: CompletedExercise = {
         exerciseId: exercise.exerciseId,
         exerciseName: exercise.exerciseName,
         primaryMuscleGroup: exercise.primaryMuscleGroup,
-        setsCount: working.length,
+        setsCount,
         bestWeightKg: working.reduce(
           (best, set) => Math.max(best, set.weightKg),
           0,
@@ -222,6 +267,7 @@ export function buildCompletedWorkout(
           type: set.setType,
           weightKg: set.weightKg,
           repetitions: set.repetitions,
+          ...(set.tag ? { tag: set.tag } : {}),
           ...cardioFields(set),
         })),
       };
@@ -908,21 +954,24 @@ export function cachedPreviousSets(
 /**
  * Pairs each current set with the previous session's set of the same type
  * and position (warm-up 1 ↔ warm-up 1, working 2 ↔ working 2), so a routine
- * without warm-ups does not show last session's warm-up as "previous".
+ * without warm-ups does not show last session's warm-up as "previous". Drops
+ * pair with drops.
  */
 export function alignPreviousSets(
-  sets: Pick<SetEntry, 'setType'>[],
+  sets: Pick<SetEntry, 'setType' | 'tag'>[],
   previous: CompletedSet[] | null,
 ): (CompletedSet | null)[] {
   if (!previous) return sets.map(() => null);
   const pools = {
     warmup: previous.filter((set) => set.type === 'warmup'),
-    working: previous.filter((set) => set.type === 'working'),
+    working: previous.filter((set) => set.type === 'working' && !isDrop(set)),
+    drop: previous.filter(isDrop),
   };
-  const used = { warmup: 0, working: 0 };
+  const used = { warmup: 0, working: 0, drop: 0 };
   return sets.map((set) => {
-    const match = pools[set.setType][used[set.setType]] ?? null;
-    used[set.setType] += 1;
+    const pool = isDrop(set) ? 'drop' : set.setType;
+    const match = pools[pool][used[pool]] ?? null;
+    used[pool] += 1;
     return match;
   });
 }
