@@ -33,9 +33,9 @@ aberto, mensagens e reações aparecem normalmente.
    dentro do app (o login abre no navegador do sistema, porque o Google não
    aceita login dentro de apps).
 2. **Endereço do site para links**: os links de convite e de treino precisam
-   do endereço publicado. No arquivo `.env` (o mesmo das chaves do Supabase),
-   adicione `VITE_PUBLIC_URL=https://SEU-ENDERECO` antes de gerar o app. Sem
-   ele, o convite vai só com o @.
+   do endereço publicado, que está no arquivo `.env` (o mesmo das chaves do
+   Supabase) como `VITE_PUBLIC_URL`. Se o site mudar de endereço, troque ali
+   e gere o app de novo. Sem ele, o convite vai só com o @.
 
 Ferramentas (já instaladas neste PC): Node, Java 21 e o Android SDK (vem com
 o **Android Studio**).
@@ -64,6 +64,51 @@ apertar ▶ com o celular conectado.
 
 **Toda mudança no site** precisa de `npm run android:sync` e de um APK novo
 para aparecer no app (o app carrega os arquivos de dentro dele).
+
+## Publicar o APK no site
+
+O botão **Baixar app** (tela de entrada, aviso em Hoje e Configurações ›
+Instalar o app) baixa sempre o arquivo `ForgeFlow.apk` da versão mais recente
+em **GitHub › Releases**. O APK não fica no repositório: cada versão tem uns
+10 MB e incharia o histórico.
+
+1. Aumente `versionCode` e `versionName` em
+   `native/android/app/build.gradle`.
+2. Gere o APK de distribuição (sem modo debug):
+
+   ```bash
+   npm run android:sync
+   cd native/android && ./gradlew assembleRelease
+   ```
+
+3. Copie `app/build/outputs/apk/release/app-release.apk` com o nome exato
+   `ForgeFlow.apk` e publique (uma vez só, antes: `gh auth login`):
+
+   ```bash
+   gh release create v2.1.0 ForgeFlow.apk --title "ForgeFlow 2.1.0"
+   ```
+
+   Pelo navegador também dá: GitHub › Releases › **Draft a new release**,
+   arraste o `ForgeFlow.apk` e publique.
+
+O nome do arquivo não pode mudar: o endereço do botão (`APK_URL` em
+`web/lib/install.ts`) depende dele.
+
+**Assinatura.** Os APKs são assinados com a chave `~/.android/debug.keystore`
+deste PC. Guarde uma cópia: sem ela, um APK novo não instala por cima do
+antigo, e cada pessoa teria de desinstalar e instalar de novo. A Play Store
+não aceita essa chave; trocar para uma definitiva também exige reinstalar uma
+vez.
+
+**Regra do Google a partir de 2027.** Em dezembro de 2026, no Brasil, o
+bloqueio de apps de desenvolvedor não verificado vale só para as lojas
+participantes; baixar direto do site ainda não entra. O Google anunciou que
+vai estender a todas as origens, aos poucos, a partir de janeiro de 2027. Aí,
+sem registro, cada pessoa precisa liberar "apps de desenvolvedores não
+verificados" no celular (espera de 24 h, uma vez). Para evitar isso, há uma
+conta gratuita de **distribuição limitada** (até 50 aparelhos, sem
+documento), ou a conta completa:
+<https://developer.android.com/developer-verification/guides/limited-distribution>.
 
 ## Alarme no segundo certo (Android 12+)
 

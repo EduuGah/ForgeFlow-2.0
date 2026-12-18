@@ -15,7 +15,7 @@ não use.
 ## O que precisa antes
 
 1. **O site publicado num endereço fixo com HTTPS** (ex.:
-   `https://forgeflow.vercel.app` ou um domínio próprio). O app da loja vai
+   `https://newforgeflow.vercel.app` ou um domínio próprio). O app da loja vai
    abrir exatamente esse endereço.
 2. **Conta de desenvolvedor na Google Play Console** — taxa única de US$ 25
    (play.google.com/console).

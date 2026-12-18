@@ -1,5 +1,6 @@
 /*
- * Installing the app (PWA). Chrome and Edge offer an install prompt the app
+ * Installing the app. On Android there are two ways: the real app (an APK,
+ * published on GitHub Releases) and the site as an app (PWA). Chrome and Edge offer an install prompt the app
  * can trigger; Opera, Firefox, Samsung Internet and Safari install from their
  * own menus, so for those the app explains where.
  */
@@ -16,6 +17,14 @@ export function detectBrowser(userAgent: string): BrowserKind {
   if (/Firefox|FxiOS/i.test(ua)) return 'firefox';
   if (/Chrome|Chromium|CriOS|Edg\//i.test(ua)) return 'chromium';
   return 'other';
+}
+
+/** Always the newest APK (how to publish one: Docs/12-App-Android.md). */
+export const APK_URL =
+  'https://github.com/EduuGah/ForgeFlow-2.0/releases/latest/download/ForgeFlow.apk';
+
+export function isAndroid(userAgent: string): boolean {
+  return /Android/i.test(userAgent);
 }
 
 /** Where to tap, for browsers that install from their own menu. */

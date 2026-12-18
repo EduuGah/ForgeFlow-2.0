@@ -1,4 +1,4 @@
-import { detectBrowser, installSteps } from './install';
+import { detectBrowser, installSteps, isAndroid } from './install';
 import { mergeFeed, type FeedItem } from './feed';
 import { progressBar, workoutProgressNotice } from './workoutProgress';
 import { targetOf } from '../features/deepLink';
@@ -27,6 +27,12 @@ describe('installing the app', () => {
     expect(detectBrowser(UA.samsung)).toBe('samsung');
     expect(detectBrowser(UA.iphone)).toBe('ios');
     expect(detectBrowser(UA.firefox)).toBe('firefox');
+  });
+
+  it('offers the Android app only to Android phones', () => {
+    expect(isAndroid(UA.samsung)).toBe(true);
+    expect(isAndroid(UA.firefox)).toBe(true);
+    expect(isAndroid(UA.iphone)).toBe(false);
   });
 
   it('explains where to tap in Opera', () => {

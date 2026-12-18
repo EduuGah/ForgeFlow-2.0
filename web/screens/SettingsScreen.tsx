@@ -103,7 +103,7 @@ export function SettingsScreen() {
     'notifications' | 'hydration' | 'nutrition' | 'report' | null
   >(null);
   const { signIn, signingIn } = useGoogleSignIn();
-  const { installed } = useInstallState();
+  const { installed, offersApk } = useInstallState();
   const [installOpen, setInstallOpen] = useState(false);
 
   const signOut = async () => {
@@ -361,11 +361,17 @@ export function SettingsScreen() {
             title="Ver tutorial"
             onClick={tutorial.show}
           />
-          {!installed && (
+          {!isNativeApp && (!installed || offersApk) && (
             <ListRow
               icon={Smartphone}
-              title="Instalar o app"
-              subtitle="Tela inicial, offline e notificações"
+              title={installed ? 'App para Android' : 'Instalar o app'}
+              subtitle={
+                installed
+                  ? 'Baixar o APK'
+                  : offersApk
+                    ? 'Baixar o APK ou instalar pelo navegador'
+                    : 'Tela inicial, offline e notificações'
+              }
               onClick={() => setInstallOpen(true)}
             />
           )}

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { CloudOff, FileUp, LineChart } from 'lucide-react';
+import { CloudOff, Download, FileUp, LineChart } from 'lucide-react';
 import { actions } from '../store';
 import { SetTableDemo } from '../features/Demos';
 import { FriendsScene, ProgressScene } from '../ui/Scenes';
 import { GoogleButton, useGoogleSignIn } from '../features/GoogleSignIn';
+import { InstallSheet, useInstallState } from '../features/InstallApp';
 import { Button } from '../ui/Button';
 import { BrandMark } from '../ui/Feedback';
 
@@ -15,6 +16,8 @@ const PROMISES = [
 
 export function WelcomeScreen() {
   const { signIn, signingIn } = useGoogleSignIn();
+  const { offersApk } = useInstallState();
+  const [installOpen, setInstallOpen] = useState(false);
 
   return (
     <div className="relative min-h-dvh overflow-hidden bg-canvas">
@@ -22,6 +25,17 @@ export function WelcomeScreen() {
         <header className="flex items-center gap-2.5 pt-4">
           <BrandMark size={34} />
           <span className="text-title font-bold tracking-tight">ForgeFlow</span>
+          {offersApk && (
+            <Button
+              size="sm"
+              variant="tinted"
+              icon={Download}
+              className="ml-auto"
+              onClick={() => setInstallOpen(true)}
+            >
+              Baixar app
+            </Button>
+          )}
         </header>
 
         <main className="flex flex-1 flex-col justify-center py-5">
@@ -83,6 +97,7 @@ export function WelcomeScreen() {
           </p>
         </footer>
       </div>
+      <InstallSheet open={installOpen} onClose={() => setInstallOpen(false)} />
     </div>
   );
 }

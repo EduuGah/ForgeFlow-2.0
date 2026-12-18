@@ -1,4 +1,9 @@
-import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
+import type {
+  AnchorHTMLAttributes,
+  ButtonHTMLAttributes,
+  ReactNode,
+  Ref,
+} from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { cx } from './core';
 
@@ -75,6 +80,44 @@ export function Button({
         <TrailingIcon size={iconSize} strokeWidth={2.25} aria-hidden="true" />
       )}
     </button>
+  );
+}
+
+interface ButtonLinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
+  href: string;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  icon?: LucideIcon;
+  block?: boolean;
+  children: ReactNode;
+}
+
+/** A link (a download, another site) that looks like a Button. */
+export function ButtonLink({
+  variant = 'primary',
+  size = 'md',
+  icon: Icon,
+  block = false,
+  className,
+  children,
+  ...rest
+}: ButtonLinkProps) {
+  return (
+    <a
+      className={cx(
+        'pressable inline-flex shrink-0 select-none items-center justify-center font-semibold whitespace-nowrap',
+        VARIANTS[variant],
+        SIZES[size],
+        block && 'w-full',
+        className,
+      )}
+      {...rest}
+    >
+      {Icon && (
+        <Icon size={ICON_SIZES[size]} strokeWidth={2.25} aria-hidden="true" />
+      )}
+      <span className="truncate">{children}</span>
+    </a>
   );
 }
 
