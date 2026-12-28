@@ -3,7 +3,13 @@ import {
   type SupabaseClient,
   type User as SupabaseAuthUser,
 } from '@supabase/supabase-js';
-import { AUTH_CALLBACK, isNativeApp, openSignInPage } from './lib/native';
+import {
+  AUTH_CALLBACK,
+  isNativeApp,
+  nativeGoogleSignIn,
+  nativeGoogleSignOut,
+  openSignInPage,
+} from './lib/native';
 
 const supabaseUrl =
   import.meta.env.VITE_SUPABASE_URL ||
@@ -11,6 +17,9 @@ const supabaseUrl =
 const supabaseAnonKey =
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
   'sb_publishable_VAKlxNcHT0eDW_SFdXXJxQ_MfhxBios';
+const googleWebClientId = (
+  (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID as string | undefined) || ''
+).trim();
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
@@ -60,11 +69,16 @@ export function toAppUser(
 
 export function isLoginDismissed(error: unknown): boolean {
   const msg = (error as { message?: string })?.message?.toLowerCase() || '';
-  // "Cancel" on Google's consent screen comes back as error=access_denied.
-  const code = (error as { details?: { error?: string } })?.details?.error;
+  // "Cancel" on Google's consent screen comes back as error=access_denied,
+  // and closing Android's native account chooser comes back as CANCELED.
+  const code =
+    (error as { code?: string })?.code ||
+    (error as { details?: { error?: string } })?.details?.error;
   return (
+    code === 'CANCELED' ||
     code === 'access_denied' ||
     msg.includes('user cancelled') ||
+    msg.includes('login cancelado') ||
     msg.includes('popup closed')
   );
 }
@@ -93,7 +107,15 @@ export function describeLoginError(error: unknown): {
   title: string;
   description?: string;
 } {
+  const code = (error as { code?: string })?.code;
   const msg = (error as { message?: string })?.message || String(error);
+  if (code === 'NO_CREDENTIAL') {
+    return {
+      title: 'Não foi possível entrar pelo Google',
+      description:
+        'Verifique se há uma conta Google ativa neste aparelho e se o cliente Android (SHA-1) está configurado no Google Cloud.',
+    };
+  }
   if (msg.includes('provider is not enabled')) {
     return {
       title: 'Provedor Google não ativado no Supabase',
@@ -113,15 +135,31 @@ export function describeLoginError(error: unknown): {
   };
 }
 
-export async function loginWithGoogle(): Promise<void> {
+export async function loginWithGoogle(): Promise<'completed' | 'redirect'> {
   if (isNativeApp) {
+    if (googleWebClientId) {
+      try {
+        const { idToken, nonce } = await nativeGoogleSignIn(googleWebClientId);
+        const { error } = await supabase.auth.signInWithIdToken({
+          provider: 'google',
+          token: idToken,
+          nonce,
+        });
+        if (error) throw error;
+        return 'completed';
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (code !== 'UNSUPPORTED') throw error;
+        // Device has no Credential Manager provider: fall back to the browser.
+      }
+    }
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: AUTH_CALLBACK, skipBrowserRedirect: true },
     });
     if (error) throw error;
     if (data.url) await openSignInPage(data.url);
-    return;
+    return 'redirect';
   }
   const { error } = await supabase.auth.signInWithOAuth({
     provider: 'google',
@@ -131,6 +169,7 @@ export async function loginWithGoogle(): Promise<void> {
     },
   });
   if (error) throw error;
+  return 'redirect';
 }
 
 /**
@@ -152,6 +191,7 @@ export async function handleAuthCallback(link: string): Promise<boolean> {
 
 export async function logoutSupabase(): Promise<void> {
   await supabase.auth.signOut();
+  if (isNativeApp) await nativeGoogleSignOut();
 }
 
 /** Deletes every training record and the profile of who is signed in. */
@@ -169,6 +209,7 @@ export async function supabaseDeleteMyAccount(): Promise<void> {
 /** Drops the session on this device only (the server may not know it anymore). */
 export async function forgetSession(): Promise<void> {
   await supabase.auth.signOut({ scope: 'local' });
+  if (isNativeApp) await nativeGoogleSignOut();
 }
 
 export function onAuthStateChanged(

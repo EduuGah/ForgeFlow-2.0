@@ -129,10 +129,32 @@ export async function nativeShareFile(
 }
 
 /* ------------------------------------------------------------------ */
-/* Google sign-in in the system browser                                */
+/* Google sign-in (native Android sheet + system browser fallback)     */
 /* ------------------------------------------------------------------ */
 
-/** Google refuses to sign in inside an app's web view: the browser opens. */
+export interface NativeGoogleCredential {
+  idToken: string;
+  nonce: string;
+}
+
+const GoogleAuth = registerPlugin<{
+  signIn(options: { serverClientId: string }): Promise<NativeGoogleCredential>;
+  signOut(): Promise<void>;
+}>('GoogleAuth');
+
+/** Native Android Google account chooser (Credential Manager). */
+export function nativeGoogleSignIn(
+  serverClientId: string,
+): Promise<NativeGoogleCredential> {
+  return GoogleAuth.signIn({ serverClientId });
+}
+
+/** Clears Android Credential Manager sign-in state when signing out. */
+export async function nativeGoogleSignOut(): Promise<void> {
+  await GoogleAuth.signOut().catch(() => undefined);
+}
+
+/** Fallback when native Google Sign-In is unavailable or unconfigured. */
 export async function openSignInPage(url: string) {
   const { Browser } = await import('@capacitor/browser');
   await Browser.open({ url });

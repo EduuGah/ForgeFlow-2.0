@@ -6,9 +6,10 @@ import { cx } from '../ui/core';
 import { useToast } from '../ui/Overlay';
 
 /**
- * Starts the Google sign-in, which leaves the page (redirect): success is only
- * known after coming back, so the spinner stays until then. Failures to even
- * start are reported here; the ones Google sends back, by LoginErrorWatcher.
+ * Starts the Google sign-in: on Android it opens the native Credential Manager
+ * sheet and finishes inline; on the web (or browser fallback) it redirects and
+ * leaves the page. Failures to start are reported here; redirect failures come
+ * back through LoginErrorWatcher.
  */
 export function useGoogleSignIn() {
   const toast = useToast();
@@ -17,7 +18,8 @@ export function useGoogleSignIn() {
   const signIn = async () => {
     setSigningIn(true);
     try {
-      await actions.login();
+      const result = await actions.login();
+      if (result === 'completed') setSigningIn(false);
     } catch (error) {
       setSigningIn(false);
       if (!isLoginDismissed(error))

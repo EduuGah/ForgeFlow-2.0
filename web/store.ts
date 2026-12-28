@@ -1273,7 +1273,7 @@ export const actions = {
   login: async () => {
     // State switching happens in onAuthStateChanged, which fires for every
     // sign-in; handling it here as well used to race and sync twice.
-    await loginWithGoogle();
+    return loginWithGoogle();
   },
 
   logout: async () => {

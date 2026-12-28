@@ -28,10 +28,18 @@ aberto, mensagens e reações aparecem normalmente.
 
 ## Antes da primeira vez
 
-1. **Supabase › Authentication › URL Configuration › Redirect URLs**: adicione
-   `app.forgeflow://auth-callback`. É para onde o Google devolve o login
-   dentro do app (o login abre no navegador do sistema, porque o Google não
-   aceita login dentro de apps).
+1. **Login nativo com Google (sem abrir navegador)**:
+   - No **Google Cloud Console** (no mesmo projeto do login do Supabase), crie
+     um **ID do cliente OAuth** do tipo **Android** com o pacote
+     `app.forgeflow` e a impressão digital **SHA-1** da chave usada para
+     assinar o APK (`~/.android/debug.keystore`).
+   - Copie o **ID do cliente da Web** (o mesmo configurado em
+     *Supabase › Authentication › Providers › Google*) e coloque no arquivo
+     `.env` como `VITE_GOOGLE_WEB_CLIENT_ID`.
+   - Sem essa variável (ou em aparelhos sem Google Play Services), o app usa o
+     fallback pelo navegador do sistema com `app.forgeflow://auth-callback`
+     (mantenha essa URL em *Supabase › Authentication › URL Configuration ›
+     Redirect URLs*).
 2. **Endereço do site para links**: os links de convite e de treino precisam
    do endereço publicado, que está no arquivo `.env` (o mesmo das chaves do
    Supabase) como `VITE_PUBLIC_URL`. Se o site mudar de endereço, troque ali
